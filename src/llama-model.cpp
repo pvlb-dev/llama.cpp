@@ -42,6 +42,8 @@
 
 static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params & params) {
     switch (arch) {
+        case LLM_ARCH_TARDITS:
+            return new llama_model_tardits(params);
         case LLM_ARCH_CLIP:
             return new llama_model_clip(params);
         case LLM_ARCH_LLAMA:
@@ -3663,6 +3665,7 @@ int32_t llama_n_head(const llama_model * model) {
 llama_rope_type llama_model_rope_type(const llama_model * model) {
     switch (model->arch) {
         // these models do not use RoPE
+        case LLM_ARCH_TARDITS:
         case LLM_ARCH_CLIP:
         case LLM_ARCH_GPT2:
         case LLM_ARCH_GPTJ:

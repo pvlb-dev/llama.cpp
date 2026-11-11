@@ -19,8 +19,9 @@ decode. The port targets the two models that matter: **HyperFormer** (`hyper`) a
 
 ## Status
 
-**M1: GGUF export** is done: the converter works, and `rat45m.gguf` (44M RAT) / `hyper11m.gguf`
-are converted with bit-exact round-trip and step-path goldens. Next: the C++ `tardits` arch (M2).
+**M1: GGUF export** is done. **M2 is in progress:** the `tardits` arch loads our RAT GGUF and
+its first-token logits match PyTorch to 3.8e-6. Next: recurrent state + prefill (M2b), then
+HyperFormer (M3).
 
 | Family | `arch` | Plan |
 |---|---|---|

@@ -146,3 +146,23 @@ Upstream files we expect to touch: `src/llama-arch.{h,cpp}`, `src/models/models.
 `src/models/tardits.cpp` (new), `src/llama-model.cpp`, `src/llama-model-saver.cpp`,
 `tests/CMakeLists.txt`, and (M3+) `ggml/**` for `cd_mul`. Everything else should be new files.
 Review `git diff upstream/master --stat` before every push.
+
+## M2a status (2026-11-11) - what is in the tree
+
+- `src/llama-arch.{h,cpp}`: `LLM_ARCH_TARDITS`, name map, three tensor-name enums
+  (`attn_gamma`, `rope_theta`, `rope_axis`; the split planes reuse the standard enums with
+  `weight.real` / `weight.imag` suffixes).
+- `src/models/tardits.cpp`: hparams/tensors loader (plane pairs, flattened 2-D tensors),
+  graph for **single-token, zero-state** decode; `src/models/models.h` declaration and
+  `llama-model.cpp` factory + rope-type (`NONE`) cases.
+- `tardits2gguf/tools/tardits_parity.cpp`: links `libllama`, decodes one token id, prints the
+  max-abs diff against a raw f32 golden. Verified: `max_abs_diff=3.8e-06`, argmax identical.
+- Debug switches (temporary, remove once state works): `TARDITS_STAGE=<n>` limit layers,
+  `TARDITS_SKIP_ATTN` / `TARDITS_SKIP_SAIL` bisect the block, `TARDITS_USE_STATE` selects the
+  general (still unvalidated) outer-product/decay path.
+- Known gaps, all M2b: graph asserts `n_tokens == 1` (no prefill yet, so `llama-cli` on a
+  normal prompt aborts), recurrent memory not wired, `test-llama-archs` has no case for the new
+  arch (`llm_arch_all()` generator returns "(unknown)" for it).
+- Numeric layout that did work: split planes, flattened weights `[in,out]`, `HyperRMSNorm` as
+  stock `rms_norm` on the concatenated 2C reals with `weight/sqrt(2)`, eps `5e-7`, plane-major
+  row order for `output.weight`.

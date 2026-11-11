@@ -3148,3 +3148,42 @@ struct llama_model_kolibri1 : public llama_model_base {
 
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
 };
+
+struct llama_model_tardits : public llama_model_base {
+    llama_model_tardits(const struct llama_model_params & params) : llama_model_base(params) {}
+
+    void load_arch_hparams(llama_model_loader & ml) override;
+    void load_arch_tensors(llama_model_loader & ml) override;
+
+    struct layer {
+        struct ggml_tensor * attn_norm = nullptr;
+        struct ggml_tensor * ffn_norm  = nullptr;
+
+        // complex weights/biases stored as two real planes each
+        struct ggml_tensor * q_w_re = nullptr, * q_w_im = nullptr, * q_b_re = nullptr, * q_b_im = nullptr;
+        struct ggml_tensor * k_w_re = nullptr, * k_w_im = nullptr, * k_b_re = nullptr, * k_b_im = nullptr;
+        struct ggml_tensor * v_w_re = nullptr, * v_w_im = nullptr, * v_b_re = nullptr, * v_b_im = nullptr;
+        struct ggml_tensor * o_w_re = nullptr, * o_w_im = nullptr, * o_b_re = nullptr, * o_b_im = nullptr;
+
+        struct ggml_tensor * gate_w_re = nullptr, * gate_w_im = nullptr, * gate_b_re = nullptr, * gate_b_im = nullptr;
+        struct ggml_tensor * up_w_re   = nullptr, * up_w_im   = nullptr, * up_b_re   = nullptr, * up_b_im   = nullptr;
+        struct ggml_tensor * down_w_re = nullptr, * down_w_im = nullptr, * down_b_re = nullptr, * down_b_im = nullptr;
+
+        struct ggml_tensor * gamma_re = nullptr, * gamma_im = nullptr;          // rat
+        struct ggml_tensor * rope_theta = nullptr, * rope_axis = nullptr;       // hyper
+    };
+
+    struct ggml_tensor * tok_embd_im = nullptr;
+
+    std::vector<layer> layers_tt;
+
+    std::string arch_family = "rat";
+    int32_t level = 1;
+    int32_t hyper_dim = 1;
+
+    struct graph : public llm_graph_context {
+        graph(const llm_graph_params & params);
+    };
+
+    std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
+};

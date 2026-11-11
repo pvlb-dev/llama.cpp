@@ -229,6 +229,14 @@ def write_metadata(writer: gguf.GGUFWriter, cfg, arch: str, tokens: list[str]) -
     level = int(cfg.level)
     hd = 2 ** (level - 1) if level > 0 else 1
     n = 2 ** level if level > 0 else 1
+    # standard llama.cpp hparams keys (base loader requires context/embd/block)
+    writer.add_uint32("tardits.context_length", int(cfg.block_size))
+    writer.add_uint32("tardits.embedding_length", int(cfg.n_embd))
+    writer.add_uint32("tardits.block_count", int(cfg.n_layer))
+    writer.add_uint32("tardits.attention.head_count", int(cfg.n_head))
+    writer.add_uint32("tardits.attention.head_count_kv", int(cfg.n_head))
+    writer.add_float32("tardits.attention.layer_norm_rms_epsilon",
+                       1.1920929e-7 if arch == "real" else 1e-6)
     writer.add_string("general.name",
                       f"tardits-{arch}-l{level}-{cfg.n_embd}x{cfg.n_layer}")
     writer.add_string("tardits.arch", arch)

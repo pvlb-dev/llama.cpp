@@ -54,3 +54,22 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
     are the `step` path).
 - **Rollback:** revert this commit; `models/`, `.uv-cache/`, `.uv/`, `tardits2gguf/.venv/` are
   gitignored; checkpoints stay in the read-only LinA tree.
+
+## 2026-11-11T19:05Z - M2a: `tardits` arch loads GGUF, first-token parity
+
+- **Changed:**
+  - C++: `LLM_ARCH_TARDITS` (+ name map, 3 tensor-name enums); `src/models/tardits.cpp` with
+    hparams/tensors loader for split planes and a single-token, zero-state RAT graph; model
+    factory and rope-type cases. `tardits2gguf/tools/tardits_parity.cpp` parity harness.
+  - converter: standard llama.cpp hparams keys (`tardits.context_length`, `.embedding_length`,
+    `.block_count`, `.attention.head_count[_kv]`, `.attention.layer_norm_rms_epsilon`); both
+    GGUFs regenerated.
+  - docs: `devops/state.md`, `devops/runtime.md`, `TARDITS.md`, `devops/research/m2-notes.md`
+    (recurrent-memory recipe for M2b).
+- **Verified:** build clean (`cmake --build build --target llama`); GGUF loads through the new
+  arch; `./build/tardits_parity models/tardits/rat45m.gguf 52 goldens/rat45m_t0.f32` ->
+  `max_abs_diff=3.815e-06`, argmax 72 both sides; Python `step` golden dumped
+  (`tardits2gguf/goldens/rat45m_t0.{bin,json}`).
+- **Known gaps:** graph asserts `n_tokens == 1` (prefill/M2b), recurrent memory not wired,
+  `test-llama-archs` has no case for the arch.
+- **Rollback:** revert this commit (C++ files + docs); `models/` GGUFs are gitignored.

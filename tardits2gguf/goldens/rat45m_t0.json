@@ -1,0 +1,7 @@
+{
+  "checkpoint": "/home/pvl/Projects/Deeps/LinA/.cache/rat2/rat_l1_45m_22k.pt",
+  "token_id": 52,
+  "reference": "RAT.step with zero initial state, pos=0",
+  "logits_bin": "rat45m_t0.f32 (raw float32, vocab-major)",
+  "argmax": 72
+}
