@@ -15,6 +15,8 @@ moves; raw recon notes live in [`research/`](research/).
 
 ## Status
 
+Work state lives in the issues: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed), [#2](https://git.pvlb.dev/ml-lab/llama.cpp/issues/2) (M1 converter, open), [#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 arch, open).
+
 | Area | State |
 |---|---|
 | Fork / git | done: master = `956591f` + docs commit, signed as `dsh`, remotes configured ([`git.md`](git.md)) |
