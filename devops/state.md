@@ -29,12 +29,15 @@ Research tree (read-only): [`lina.md`](lina.md).
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
-[#2](https://git.pvlb.dev/ml-lab/llama.cpp/issues/2) (M1), [#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 - re-scope to RAT).
+[#2](https://git.pvlb.dev/ml-lab/llama.cpp/issues/2) (M1 converter, closed),
+[#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 RAT runtime, open),
+[#4](https://git.pvlb.dev/ml-lab/llama.cpp/issues/4) (M3 hyper runtime, open).
 
 ## Roadmap
 
-**M1 - GGUF export (RAT first).** `tardits2gguf/` converter: checkpoint + YAML + vocab ->
-GGUF with arch `tardits` metadata and split real/imag f32 tensors.
+**M1 - done (`9edc028`).** `tardits2gguf/` converter: checkpoint + YAML + vocab -> GGUF with
+arch `tardits` metadata and split real/imag f32 tensors. Remaining follow-ups: tokenizer smoke
+test in llama.cpp once the arch loads (M2), and levels 2-4 conversion once `cd_mul` exists (M4).
 - first real artifacts: RAT level 1 (`rat_l1_45m_22k.pt` / `rat_l1_33m` / `rat_l1_22m` with the
   FineWeb ASCII-96 vocab), then HyperFormer level 1 (`hyper_11m`)
 - acceptance: re-read GGUF equals the split state_dict; `gguf-dump` clean; tokenizer round trip;

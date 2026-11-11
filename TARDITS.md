@@ -19,8 +19,8 @@ decode. The port targets the two models that matter: **HyperFormer** (`hyper`) a
 
 ## Status
 
-**M1: GGUF export** is the current milestone. The Python env is up, real checkpoints validate,
-the converter is being written.
+**M1: GGUF export** is done: the converter works, and `rat45m.gguf` (44M RAT) / `hyper11m.gguf`
+are converted with bit-exact round-trip and step-path goldens. Next: the C++ `tardits` arch (M2).
 
 | Family | `arch` | Plan |
 |---|---|---|
