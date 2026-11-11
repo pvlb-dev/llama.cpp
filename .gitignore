@@ -153,3 +153,9 @@ a.out.*
 
 AGENTS.local.md
 .pi/SYSTEM.md
+
+# --- TARDITS fork: local state (added 2026-11-11) ---
+/devops/input/*
+!/devops/input/README.md
+*.pt
+/models/tardits/
