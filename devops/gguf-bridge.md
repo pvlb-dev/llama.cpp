@@ -122,9 +122,9 @@ Ordering rules (the most likely silent-divergence bug, inventory 4.1):
 
 | Key | Type | Value |
 |---|---|---|
-| `general.architecture` | string | `tardits` |
+| `general.architecture` | string | `tardits` (RAT/recurrent families) or `tardits-hyper` (attention families): the arch string selects the memory layout, so it is part of the format contract |
 | `general.name` | string | `tardits-<arch>-l<level>-<C>x<L>` |
-| `tardits.arch` | string | `real` / `hyper` / `rat` |
+| `tardits.arch` | string | `real` / `hyper` / `rat` (must agree with the arch string: `hyper` -> `tardits-hyper`) |
 | `tardits.level` | u32 | 0 for real, 1..4 for hypercomplex |
 | `tardits.hyper_dim` | u32 | `2^(level-1)` (1 for real) - validation |
 | `tardits.n_real_dims` | u32 | `2^level` (1 for real) - validation |
@@ -183,6 +183,7 @@ HyperFormer / RAT (split planes):
 | `blocks.i.sa.gamma` | `blk.i.attn_gamma.weight.{real,imag}` | `[hs*hs*hd,H]` |
 | `blocks.i.ln1/ln2.weight`, `ln_f.weight` | `blk.i.attn_norm/ffn_norm/output_norm.weight` | `[C]` |
 | `lm_head.lin.weight` | `output.weight` (real, no split) | `[C*2hd,V]`, **rows permuted to plane-major** |
+| `blocks.i.sa.out_proj.*` (hyper only) | `blk.i.attn_output.weight` / `.bias` | real spread `[2C,2C]` / `[2C]`; `build_attn` applies it, input order `[d + 2*hs*h]` |
 | `blocks.i.sa.tril`, `blocks.i.sa.rope.t` | not written | regenerate |
 
 `lm_head` row permutation: the Python model flattens its complex features per channel as

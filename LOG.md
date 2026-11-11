@@ -96,3 +96,23 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
     `"The quick brown fox is the same thi"`;
   - `llama-tokenize` round-trips the char vocab; `test-llama-archs` skips `tardits`.
 - **Rollback:** revert this commit; `models/` GGUFs are gitignored.
+
+## 2026-11-11T20:55Z - M3: HyperFormer runs in llama.cpp (`tardits-hyper`)
+
+- **Changed:**
+  - second arch string `tardits-hyper` (attention family) next to `tardits` (recurrent/RAT);
+    the arch string is the memory-layout contract. Hybrid memory was tried first and rejected:
+    `build_inp_mem_hybrid()` builds both sub-inputs, and a uniform file crashes in `set_input`
+    on the unused half.
+  - converter: hyper `out_proj` is folded into one real `2C x 2C` matrix (+ `2C` bias) applied by
+    `build_attn`; standard GGUF hparams keys are prefixed per arch string; hyper GGUF reconverted.
+  - `src/models/tardits.cpp`: per-family graph - RAT path unchanged, HyperFormer path adds GyRoPE
+    (stock `ggml_cos`/`ggml_sin` + repeats), `{2hs,H,T}` attention via `build_attn` with
+    `n_embd_head_k/v_full = 2*hs`, plane-major out split, SAIL/norm shared.
+  - `tardits2gguf/tools/check_parity.sh` (four numeric checks) + README; goldens for hyper
+    single-step added.
+- **Verified:** `check_parity.sh` 4/4 PASS - rat single-step 3.815e-6, rat prefill-44 3.338e-6,
+  hyper single-step 1.907e-6, hyper prefill-44 1.907e-6 (and `n_ubatch=16`); greedy-8 for hyper
+  `[0, 52, 72, 69, 0, 83, 84, 79]` identical, RAT unchanged; both families generate via stock
+  `llama-completion`; `test-llama-archs` skips both archs (151/151 passed).
+- **Rollback:** revert this commit; `models/` GGUFs are gitignored.

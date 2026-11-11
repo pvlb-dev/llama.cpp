@@ -25,8 +25,9 @@ Research tree (read-only): [`lina.md`](lina.md).
 | Stock build | done earlier: CPU-only 13m13s, `llama-cli 0.9.0-dev` (commit `956591f45`) |
 | GGUF converter | **working** - `tardits2gguf/`; RAT 44M (388 tensors, 177.7 MB) and hyper 11M (292, 44.8 MB) convert with exact round-trip; stock `llama-gguf` reads them, stock `llama-cli` rejects `unknown model architecture: 'tardits'` (expected until M2) |
 | Goldens | **done** - `tardits2gguf/goldens/rat45m.*` and `hyper11m.*` (RAT: `step` path; scan-vs-step abs drift 5.07e-3 at T=44) |
-| `tardits` arch in C++ | **M2 done**: arch registered, recurrent state wired via `llama_memory_recurrent`, fused `ggml_tardits_scan` op; 44-token prefill parity **3.3e-6**, greedy-8 chain identical, `llama-completion` generates text. Limits: n_seqs=1, no `test-backend-ops` case yet |
-| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `goldens/rat45m_t0.f32` (single token), `goldens/rat45m_last.f32` (44-token prefill) and `goldens/rat45m.*` (step reference + greedy) |
+| `tardits` arch (RAT) | **M2 done**: recurrent state via `llama_memory_recurrent`, fused `ggml_tardits_scan`; prefill parity **3.3e-6**, greedy exact, generates text |
+| `tardits-hyper` arch (HyperFormer) | **M3 done**: attention + KV cache, GyRoPE (ggml cos/sin), real-channel attention, folded real out_proj (converter), SAIL; single-step **1.9e-6**, prefill-44 **1.9e-6**, greedy exact, generates text |
+| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `tardits2gguf/tools/check_parity.sh` (4 checks: single-step + prefill-44 for both families); goldens in `tardits2gguf/goldens/` |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
@@ -54,8 +55,14 @@ parity **3.3e-6** (single ubatch and `n_ubatch=16` split), greedy-8 identical to
 `"... is the same thi"` from `"The quick brown fox"`. Limits: `n_seqs == 1`, no
 `test-backend-ops` case for the op, no save support (by design). Next: M3 HyperFormer.
 
-**M3 - HyperFormer level 1 runtime.** Complex linears, GyRoPE, real-channel attention (+ KV
-cache, Python has none), SAIL, HyperRMSNorm; parity per level-1 config.
+**M3 - HyperFormer level 1 runtime. DONE.** One arch string per memory layout:
+`tardits` = recurrent families (RAT), `tardits-hyper` = attention families (HyperFormer) - a
+hybrid arch made the unused half of the memory input crash, and the shipped families are
+uniform. GyRoPE runs on stock `ggml_cos`/`ggml_sin` + repeats; attention reuses `build_attn`
+with `2*hs` real channels per head and a KV cache; the complex `out_proj` is folded into one
+real matrix at conversion and applied by `build_attn`. Verified in
+`tardits2gguf/tools/check_parity.sh`: 4/4 PASS (`rat` 3.3e-6 / 3.8e-6, `hyper` 1.9e-6 / 1.9e-6),
+greedy chains exact, both families generate via stock `llama-completion`.
 
 **M4 - levels 2-4.** One new `ggml_cd_mul` elementwise op + load-time spread matrices for
 level >= 2 linears; loose but documented tolerances; level 4 keeps the exact recurrence.

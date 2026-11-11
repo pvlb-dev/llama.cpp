@@ -106,6 +106,35 @@ def _proj_key(prefix: str, level: int) -> tuple[str, str]:
 # per-family conversion
 # ---------------------------------------------------------------------------
 
+
+def spread_out_proj(W, b, C: int, hs: int, H: int) -> tuple[np.ndarray, np.ndarray]:
+    """Fold the complex attention output projection into one real matrix.
+
+    `build_attn` applies `wo` to the attention output directly, so a complex
+    out_proj cannot stay as two planes there. Input order (llama.cpp attention
+    output) is `[d + 2*hs*h]`, d < hs real part, d >= hs imag part of channel
+    c = h*hs + (d % hs); output rows are plane-major [real channels, imag channels].
+    """
+    Wr = W.real.numpy()
+    Wi = W.imag.numpy()
+    two = 2 * C
+    S = np.zeros((two, two), dtype=np.float32)
+    for h in range(H):
+        for d in range(2 * hs):
+            ci = h * hs + (d if d < hs else d - hs)
+            real_in = d < hs
+            j = d + 2 * hs * h
+            for co in range(C):
+                if real_in:
+                    S[co, j] = Wr[co, ci]
+                    S[C + co, j] = Wi[co, ci]
+                else:
+                    S[co, j] = -Wi[co, ci]
+                    S[C + co, j] = Wr[co, ci]
+    bias = np.concatenate([b.real.numpy(), b.imag.numpy()]).astype(np.float32)
+    return S, bias
+
+
 def convert_hyper_or_rat(sink: TensorSink, sd, cfg, arch: str) -> None:
     level = int(cfg.level)
     C, H, L, V = int(cfg.n_embd), int(cfg.n_head), int(cfg.n_layer), int(cfg.vocab_size)
@@ -138,11 +167,27 @@ def convert_hyper_or_rat(sink: TensorSink, sd, cfg, arch: str) -> None:
         for ck_suffix, gguf_name in (("q_proj", "attn_q"), ("k_proj", "attn_k"),
                                      ("v_proj", "attn_v"), ("out_proj", "attn_output")):
             w_key, b_key = _proj_key(f"blocks.{i}.sa.{ck_suffix}", level)
+            if arch == "hyper" and ck_suffix == "out_proj":
+                # applied inside build_attn as one real matrix; see spread_out_proj
+                W = take(w_key)
+                B = take(b_key)
+                S, sb = spread_out_proj(W, B, C, hs, H)
+                sink.add(f"blk.{i}.attn_output.weight", S)
+                sink.add(f"blk.{i}.attn_output.bias", sb)
+                continue
             planes(f"blk.{i}.{gguf_name}.weight", w_key)
             planes(f"blk.{i}.{gguf_name}.bias", b_key)
 
         for ck_suffix, gguf_name in (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down")):
             w_key, b_key = _proj_key(f"blocks.{i}.sail.{ck_suffix}", level)
+            if arch == "hyper" and ck_suffix == "out_proj":
+                # applied inside build_attn as one real matrix; see spread_out_proj
+                W = take(w_key)
+                B = take(b_key)
+                S, sb = spread_out_proj(W, B, C, hs, H)
+                sink.add(f"blk.{i}.attn_output.weight", S)
+                sink.add(f"blk.{i}.attn_output.bias", sb)
+                continue
             planes(f"blk.{i}.{gguf_name}.weight", w_key)
             planes(f"blk.{i}.{gguf_name}.bias", b_key)
 
@@ -229,13 +274,15 @@ def write_metadata(writer: gguf.GGUFWriter, cfg, arch: str, tokens: list[str]) -
     level = int(cfg.level)
     hd = 2 ** (level - 1) if level > 0 else 1
     n = 2 ** level if level > 0 else 1
-    # standard llama.cpp hparams keys (base loader requires context/embd/block)
-    writer.add_uint32("tardits.context_length", int(cfg.block_size))
-    writer.add_uint32("tardits.embedding_length", int(cfg.n_embd))
-    writer.add_uint32("tardits.block_count", int(cfg.n_layer))
-    writer.add_uint32("tardits.attention.head_count", int(cfg.n_head))
-    writer.add_uint32("tardits.attention.head_count_kv", int(cfg.n_head))
-    writer.add_float32("tardits.attention.layer_norm_rms_epsilon",
+    # standard llama.cpp hparams keys (base loader requires context/embd/block);
+    # they are prefixed with the arch string, which differs per memory layout
+    p = "tardits-hyper" if arch == "hyper" else "tardits"
+    writer.add_uint32(f"{p}.context_length", int(cfg.block_size))
+    writer.add_uint32(f"{p}.embedding_length", int(cfg.n_embd))
+    writer.add_uint32(f"{p}.block_count", int(cfg.n_layer))
+    writer.add_uint32(f"{p}.attention.head_count", int(cfg.n_head))
+    writer.add_uint32(f"{p}.attention.head_count_kv", int(cfg.n_head))
+    writer.add_float32(f"{p}.attention.layer_norm_rms_epsilon",
                        1.1920929e-7 if arch == "real" else 1e-6)
     writer.add_string("general.name",
                       f"tardits-{arch}-l{level}-{cfg.n_embd}x{cfg.n_layer}")
@@ -295,7 +342,7 @@ def main(argv: list[str] | None = None) -> None:
         convert_hyper_or_rat(sink, sd, cfg, arch)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    writer = gguf.GGUFWriter(str(args.out), "tardits")
+    writer = gguf.GGUFWriter(str(args.out), "tardits-hyper" if arch == "hyper" else "tardits")
     write_metadata(writer, cfg, arch, tokens)
     for name, arr in sink.expected.items():
         writer.add_tensor(name, arr)

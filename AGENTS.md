@@ -46,11 +46,12 @@ S) plus **RAT**, a linear fast-weight attention with O(1) decode. The port has t
 1. **Conversion (Python, first):** checkpoint + YAML + vocab -> GGUF with our arch metadata
    and split real/imag tensors. RAT level 1 first, HyperFormer level 1 second; levels 2-4
    follow once the `cd_mul` kernel exists.
-2. **Runtime (C++/ggml, second):** a `tardits` arch in this fork - recurrent state for RAT,
-   complex-valued attention with GyRoPE and SAIL for HyperFormer.
+2. **Runtime (C++/ggml, second):** two arch strings in this fork - `tardits` (recurrent, RAT)
+   and `tardits-hyper` (attention, HyperFormer with GyRoPE and SAIL).
 
-Current milestone is **M1 GGUF export**; live state, roadmap and open questions are in
-[`devops/state.md`](devops/state.md). Read it before picking work.
+RAT and HyperFormer level 1 both run; next is **M4: levels 2-4** (`cd_mul`), then Android.
+Live state, roadmap and open questions are in [`devops/state.md`](devops/state.md). Read it
+before picking work.
 
 ## The contract
 
@@ -108,8 +109,10 @@ model truth.
 - **ggml has no complex type.** TARDITS stores `torch.complex64` with a trailing `hyper_dim`;
   the converter stores split real/imag f32 tensors and the graph does real-pair arithmetic.
   Never pretend a tensor is complex at runtime.
-- **RAT is recurrent.** Decode is a state update, not attention over a KV cache; a pure RAT
-  arch must be registered as recurrent or the runtime allocates a KV cache instead of state.
+- **RAT is recurrent, hyper is attention - and they are different arch strings.**
+  `tardits` (RAT) uses recurrent memory, `tardits-hyper` (HyperFormer) uses a KV cache; the
+  arch string is the memory-layout contract, so GGUF files must carry the right one. Hybrid
+  memory is only for genuinely mixed files (an all-one-type file crashes on the unused input).
 - **Goldens come from `step`, not the training scan.** The level-1 de Moivre scan drifts from
   the recurrence (~7.8e-3 abs at T=16 on the 44M checkpoint, LinA #23). C++ parity and greedy
   goldens use the `step`/recurrence path; never benchmark against `forward`.

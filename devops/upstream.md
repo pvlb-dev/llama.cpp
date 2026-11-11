@@ -52,7 +52,8 @@ Rules of thumb: prefer new files over edits; after every merge run
 New files (ours): `AGENTS.md`, `TARDITS.md`, `LOG.md`, `devops/**`,
 `convert_tardits_to_gguf.py`, `src/models/tardits.cpp`, `tests/test-tardits-parity.cpp`.
 
-Modified upstream files (keep this list short): `src/llama-arch.h`, `src/llama-arch.cpp`,
+Modified upstream files (keep this list short): `src/llama-arch.h`, `src/llama-arch.cpp`
+(two arch enums: `tardits`, `tardits-hyper`),
 `src/models/models.h`, `src/llama-model.cpp`, `tests/test-llama-archs.cpp` (exclude the arch
 from the synthetic fixture), `tests/CMakeLists.txt`, `.gitignore`, and (M2b, done)
 `ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/{ops.h,ops.cpp,ggml-cpu.c}` for

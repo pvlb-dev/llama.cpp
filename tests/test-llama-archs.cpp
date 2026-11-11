@@ -1079,7 +1079,7 @@ static bool arch_supported(const llm_arch arch) {
     if (arch == LLM_ARCH_CHAMELEON) {
         return false; // Only half-implemented and to be removed in the future.
     }
-    if (arch == LLM_ARCH_TARDITS) {
+    if (arch == LLM_ARCH_TARDITS || arch == LLM_ARCH_TARDITS_HYPER) {
         return false; // FIXME: needs a synthetic GGUF fixture (tardits.* keys, split planes).
     }
     if (arch == LLM_ARCH_WAVTOKENIZER_DEC) {

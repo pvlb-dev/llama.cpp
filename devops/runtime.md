@@ -200,3 +200,26 @@ Everything else should be new files. Review `git diff upstream/master --stat` be
   `llm_arch_is_recurrent` to `llm_arch_is_hybrid` with per-layer `is_recr_impl` (HyperFormer
   layers are attention, RAT layers recurrent) - the bulk fill happens before
   `load_arch_hparams`, so `tardits.cpp` can override it after the fact.
+
+## M3 status (2026-11-11) - HyperFormer is running
+
+- **Two arch strings, one model class.** `tardits` stays recurrent (RAT); `tardits-hyper` is
+  the attention family (HyperFormer). Hybrid memory was tried first and is the wrong tool here:
+  `build_inp_mem_hybrid()` builds both sub-inputs, and for a uniform file the unused half crashes
+  in `set_input` (tensor not in graph). Genuine mixed-layer models can use hybrid later; the
+  shipped families select layer type per file via `hparams.is_recr_impl`.
+- **Conversion-time fold.** `build_attn` applies the output projection itself, so the complex
+  `out_proj` is folded into one real `2C x 2C` matrix (and `2C` bias) by
+  `tardits2gguf/convert.py:spread_out_proj`. Input order is the llama.cpp attention output
+  `[d + 2*hs*h]` (d<hs real, d>=hs imag of channel `h*hs + d%hs`); rows are plane-major.
+- **GyRoPE** (stock ops): `phi = theta * pos` (repeats to `{hs,H,T}`), rotor
+  `(cos(phi), sin(phi)*u)`, applied as a complex rotation on q and k before the head flatten.
+  Positions come from `build_inp_pos()` and are cast to f32; at pos 0 the rotor is identity.
+- **Attention:** q/k/v planes are flattened to `{2hs, H, T}` and fed to `build_attn` (KV cache,
+  `kq_scale = 1/sqrt(2*hs)` = `1/sqrt(2^level * head_size)`). For parity the harness uses
+  `type_k/type_v = F32` and flash attention off (`v_trans` on); the default F16 cache is fine for
+  generation. `hparams.n_embd_head_k/v_full = 2*hs` makes the cache size match.
+- **Limits:** `n_seqs == 1` only for the recurrent path (`tardits`); hyper follows the standard
+  KV-cache batching. No `test-backend-ops` case for `ggml_tardits_scan` yet.
+- **Regression fixture:** `tardits2gguf/tools/check_parity.sh` runs the four numeric checks
+  (single-step + prefill-44 for both families) against the goldens, tolerance configurable.

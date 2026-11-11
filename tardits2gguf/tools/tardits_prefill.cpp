@@ -48,6 +48,8 @@ int main(int argc, char ** argv) {
 
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx = 2048; cp.n_batch = std::max(n_prompt, 32); cp.n_ubatch = n_ubatch; cp.n_seq_max = 1; cp.n_threads = 8;
+    cp.type_k = cp.type_v = GGML_TYPE_F32;
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) { fprintf(stderr, "FAIL: context\n"); return 1; }
 

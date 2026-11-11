@@ -3171,6 +3171,9 @@ struct llama_model_tardits : public llama_model_base {
 
         struct ggml_tensor * gamma_re = nullptr, * gamma_im = nullptr;          // rat
         struct ggml_tensor * rope_theta = nullptr, * rope_axis = nullptr;       // hyper
+        // hyper attention output projection, folded into one real matrix at conversion:
+        // input [d + 2*hs*h] (d<hs real, d>=hs imag), output plane-major [real C, imag C]
+        struct ggml_tensor * out_proj_w = nullptr, * out_proj_b = nullptr;
     };
 
     struct ggml_tensor * tok_embd_im = nullptr;

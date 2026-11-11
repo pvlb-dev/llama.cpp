@@ -8,6 +8,7 @@
 
 static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
     { LLM_ARCH_TARDITS,          "tardits"          },
+    { LLM_ARCH_TARDITS_HYPER,    "tardits-hyper"    },
     { LLM_ARCH_CLIP,             "clip"             }, // dummy, only used by llama-quantize
     { LLM_ARCH_LLAMA,            "llama"            },
     { LLM_ARCH_LLAMA4,           "llama4"           },
@@ -1495,7 +1496,8 @@ bool llama_arch_supports_save(llm_arch arch) {
         case LLM_ARCH_STEP35:
         case LLM_ARCH_CLEF: // the head tensors are not saved
         case LLM_ARCH_VLLM_DECISION2:
-        case LLM_ARCH_TARDITS: // the generic saver cannot write tardits.* metadata
+        case LLM_ARCH_TARDITS:       // the generic saver cannot write tardits.* metadata
+        case LLM_ARCH_TARDITS_HYPER:
             return false;
         default:
             return true;
