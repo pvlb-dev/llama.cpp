@@ -142,10 +142,20 @@ over `B*H` via `ggml_out_prod`/3-D reshapes, not a 5-D tensor.
 
 ## Patch surface (keep it small and listed)
 
-Upstream files we expect to touch: `src/llama-arch.{h,cpp}`, `src/models/models.h`,
-`src/models/tardits.cpp` (new), `src/llama-model.cpp`, `src/llama-model-saver.cpp`,
-`tests/CMakeLists.txt`, and (M3+) `ggml/**` for `cd_mul`. Everything else should be new files.
-Review `git diff upstream/master --stat` before every push.
+Verified patch surface (updated from the M2b study - [`research/m2-notes.md`](research/m2-notes.md)):
+
+- `src/llama-arch.{h,cpp}`: `LLM_ARCH_TARDITS`, name/tensor maps; M2b adds
+  `llm_arch_is_recurrent()` -> true and `llm_arch_supports_save()` -> false (do **not** patch
+  the saver: the generic saver cannot emit `tardits.arch/level/hyper_dim`).
+- `src/models/models.h`, `src/models/tardits.cpp` (new), `src/llama-model.cpp` (factory + rope
+  type): done in M2a.
+- `tests/test-llama-archs.cpp`: exclude the arch via `arch_supported()` until it has a fixture
+  - the test auto-enumerates every enum and otherwise goes red on our missing keys.
+- state size: reuse `hparams.ssm_d_inner`/`ssm_d_state` so `n_embd_s()` is derived and
+  `llama-hparams.*` is **not** touched (option A in the notes). Option B adds a field there.
+- `tests/CMakeLists.txt` for our parity test; (M3+) `ggml/**` only if a new op is needed.
+
+Everything else should be new files. Review `git diff upstream/master --stat` before every push.
 
 ## M2a status (2026-11-11) - what is in the tree
 

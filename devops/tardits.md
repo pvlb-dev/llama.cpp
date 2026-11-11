@@ -84,7 +84,10 @@ renormalize, never assume `|gamma| = 1`. No RoPE, no KV cache; state is fixed si
    interleave silently permutes quaternion axes (GyRoPE tests pin it). Derive the CD
    multiplication table from the recursion, never hand-write octonion signs.
 6. **RAT has no positional offsets** - `Rattention.step(x, state, pos)` ignores `pos`, there is
-   no RoPE, no position table; the only order is the recurrence. Parity scope is
+   no RoPE, no position table; the only order is the recurrence. That is deliberate: the
+   learned complex decay carries both the forgetting horizon and the relative phase, so it
+   acts as a position encoding for free (it was an accidental re-derivation of GyRoPE -
+   removing the explicit position embedding made the loss better). Parity scope is
    `T <= block_size` (1024 = `n_ctx_train`).
 6. **HyperRMSNorm is not RMSNorm** - `rms = rsqrt(2*mean(real^2) + 1e-6)`, see
    [`runtime.md`](runtime.md) for the stock-kernel equivalent.

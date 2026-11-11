@@ -69,8 +69,12 @@ behind WhaleDroid's provider; quant policy measured, not assumed ([`android.md`]
 1. **Runtime order:** RAT level 1 first (recommended: flagship, checkpoints exist, no
    attention/rope machinery, recurrent support already in the tree) or HyperFormer first (more
    standard transformer shape, exercises GyRoPE/SAIL early)?
-2. **Tokenizer:** char-level ASCII-96 is fine for the demo; full chat/app text needs a
-   byte-level vocab. Decide before M5, not before M1.
+2. **Tokenizer:** char-level ASCII-96 is fine for the demo. The real deployment direction is
+   Master's `hijack` pipeline (`~/Projects/Deeps/hijack`): borrow the teacher's tokenizer +
+   embedding + LM head and replace only the transformer core with RAT; if that validates, it
+   becomes the goto pipeline for the **tesseract** series ("Tessa"). Consequence for the port:
+   keep vocab/tokenizer fully metadata-driven (any vocab size, teacher BPE), do not bake in
+   char-level assumptions; the GGUF loader already takes `n_vocab` from the file.
 3. **Quantization:** complex/hypercomplex weights do not map to stock int quants. For M5:
    f16 first, then measure a complex-aware quant. Do not promise Q4_0 for `hyper`/`rat`.
 4. **Showcase checkpoint:** 44M FineWeb RAT (best result, 22.27M complex elements) or the
