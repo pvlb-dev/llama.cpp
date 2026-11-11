@@ -1,0 +1,21 @@
+{
+  "arch": "hyper",
+  "checkpoint": "/home/pvl/Projects/Deeps/LinA/.cache/kaggle/hyper-h8-out/hyper_11m_h8_lr5e4_dofix.pt",
+  "vocab": "/home/pvl/Projects/Deeps/LinA/.cache/kaggle/prep-out/fineweb/vocab.txt",
+  "text": "The quick brown fox jumps over the lazy dog.",
+  "config": {
+    "level": 1,
+    "block_size": 1024,
+    "vocab_size": 96,
+    "n_head": 8,
+    "n_embd": 296,
+    "n_layer": 9,
+    "dropout": 0.1,
+    "norm": "branch",
+    "bidirectional": false
+  },
+  "params_floats": 5634656,
+  "reference": "HyperFormer.forward",
+  "torch": "2.15.0+cu132",
+  "tolerance_note": "f32: expect ~1e-4 relative, never bit-exact; the RAT scan is NOT a reference"
+}

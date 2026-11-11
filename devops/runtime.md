@@ -8,12 +8,14 @@ against commit `956591f`).
 
 ## Staging
 
-- **M2 - RealGPT only** (level 0): registration, hparams/tensors, a Llama-shaped graph with
-  branch norm, NeoX RoPE, biases. This is the C++ learning milestone.
-- **M3 - HyperFormer** (levels 1-4): split planes, complex linear, HyperRMSNorm, GyRoPE,
-  real attention on split channels, SAIL. Level >= 2 linears use a conversion/load-time spread
-  matrix or a `cd_mul_mat` kernel later.
-- **M4 - RAT**: recurrent state, decay-add, recall; chunked prefill.
+- **M2 - RAT level 1** (recommended first): registration, recurrent memory, complex-pair
+  linears, `v (x) conj(k)`, decay update, recall, SAIL, branch norm, real LM head. No
+  attention/rope machinery at level 1; all stock ops. Real checkpoints exist ([`lina.md`](lina.md)).
+- **M3 - HyperFormer level 1**: split planes, complex linear, HyperRMSNorm, GyRoPE,
+  real-channel attention with a KV cache, SAIL.
+- **M4 - levels 2-4**: one `ggml_cd_mul` op + load-time spread matrices; level 4 stays on the
+  exact recurrence.
+- `real` (level 0): only if a 1-hour plumbing smoke test is wanted - optional, not a goal.
 
 One arch string (`tardits`), family switch from metadata - matches the converter.
 
@@ -25,7 +27,7 @@ One arch string (`tardits`), family switch from metadata - matches the converter
 | `src/llama-arch.cpp` | `LLM_ARCH_NAMES[LLM_ARCH_TARDITS] = "tardits"`; `LLM_KV_NAMES`; `LLM_TENSOR_NAMES` / `LLM_TENSOR_INFOS` |
 | `src/models/models.h` | `struct llama_model_tardits : llama_model_base` with `load_arch_hparams`, `load_arch_tensors`, `build_arch_graph` overrides |
 | `src/models/tardits.cpp` | **new file** - hparams, tensors, graph (`src/models/*.cpp` is globbed, but re-run cmake after adding) |
-| `src/llama-model.cpp` | `llama_model_mapping()` case; `llama_model_rope_type()` case (return `LLAMA_ROPE_TYPE_NEOX`; only RealGPT calls `build_rope`) |
+| `src/llama-model.cpp` | `llama_model_mapping()` case; `llm_arch_is_recurrent()`/`llm_arch_is_hybrid()` in `src/llama-arch.cpp` for RAT; `llama_model_rope_type()` only if a family uses stock rope (level-1 RAT/hyper do not) |
 | `src/llama-model-loader.cpp` | non-standard metadata loading (only if `ml.get_key(LLM_KV(arch)...)` is not enough) |
 | `src/llama-model-saver.cpp` | add the arch to its switches (grep `LLM_ARCH_` for all mandatory lists) |
 | `tests/` | register the parity test; `test-llama-archs` catches missing map/list entries |
@@ -39,31 +41,52 @@ complete example. **RAT must be listed in `llm_arch_is_recurrent()`** (`src/llam
 (or `llm_arch_is_hybrid()` for the mixed case) - otherwise the runtime allocates a KV cache
 instead of recurrent state; state size comes from `n_embd_s()` in `src/llama-hparams.*`.
 
-## RealGPT graph (M2)
+## RAT level-1 graph (M2)
 
 ```
-inpL = build_inp_embd(tok_embd)
-inp_pos = build_inp_pos(); inp_attn = build_attn_inp_kv()
-for il in layers:
-    cur = attn block:   (branch norm: norm AFTER the sublayer)
-        [Qcur,Kcur,Vcur] = build_qkv(layer, inpL, n_embd_head, n_head, n_head, il)
-        Qcur = build_rope(Qcur, inp_pos, il); Kcur = build_rope(Kcur, inp_pos, il)   // NEOX
-        cur = build_attn(inp_attn, wo, wo_b, nullptr, Qcur, Kcur, Vcur, ..., 1/sqrt(hs), il)
-        cur = build_norm(cur, attn_norm, NULL, LLM_NORM_RMS, il)      // ln1
-        inpL = inpL + cur
-    ffn block:
-        cur = build_ffn(inpL, ffn_gate, NULL, NULL, ffn_up, NULL, NULL, ffn_down, NULL, NULL, SILU, ...)
-        cur = build_norm(cur, ffn_norm, NULL, LLM_NORM_RMS, il)      // ln2
-        inpL = inpL + cur
-cur = build_norm(inpL, output_norm, NULL, LLM_NORM_RMS, -1)
-logits = build_lora_mm(output, cur); if (output_b) logits += output_b
+inpL = build_inp_embd(tok_embd.real / .imag)          # two plane tensors [C, T]
+per layer:
+  q/k/v planes = 4 MUL_MAT per complex linear (Wr xr - Wi xi, Wi xr + Wr xi) + bias
+  kv = v (x) conj(k)                                  # complex outer product, batches B*H
+  S = cd_mul(S, gamma) + kv                           # gamma planes [hs*hs, H]; state in recurrent memory
+  out = sum_k cd_mul(S, q) * 1/sqrt(2*hs)             # complex matmul over the key axis
+  out planes = complex out_proj (4 MUL_MAT) + bias
+  out = build_norm(out, attn_norm, NULL, LLM_NORM_RMS, il)   # branch norm: norm AFTER sublayer
+  inpL = inpL + out
+  sail: g = w1(x) (x) w2(x) -> w3(g), branch norm, residual
+cur = build_norm(inpL, output_norm, ...)
+logits = W_re @ [x_re;x_im]_permuted + ...  (output.weight rows are plane-major)
 ```
 
-Pitfalls: `norm: pre` (metadata) swaps the norm/residual order; `f_norm_rms_eps` must be
-`1.1920929e-7` for RealGPT, not the llama default `5e-6`; the LM head has a bias; the fused
-`c_attn` is a contiguous q,k,v `attn_qkv` tensor (no permutation needed because we use NEOX).
-`build_rope` uses `hparams.rope_type` - set it via `llama_model_rope_type()` and
-`hparams.rope_freq_base = 10000`.
+State: register the arch in `llm_arch_is_recurrent()`; `n_embd_s()` = `2*H*hs*hs` floats per
+layer (RAT level 1), allocated by `llama-memory-recurrent` and exposed with `build_rs`.
+Decode = one step; prefill v1 = unroll `T` steps in the graph (`T <= block_size`), a fused
+scan op is a later optimization. Never import the training scan or chunk-size heuristics.
+
+## HyperFormer level-1 graph (M3)
+
+```
+embedding -> [x_real, x_imag] planes
+per layer:
+  attn: 4 complex linears (q,k,v,out) with plane ops; GyRoPE on q/k:
+        rotor = (cos(theta*t), sin(theta*t)*u)  (u normalized at load), identity at t=0
+        q,k = complex rotation (4 MUL + 2 ADD) - NOT stock rope
+  flatten each head to 2*hs real channels, scores = real dot / sqrt(2*hs), causal mask,
+  softmax (real), values = complex matmul (2 MUL_MAT), out_proj complex
+  branch norm + residual
+  SAIL: w3(cd_mul(w1(x), w2(x)))  (3 complex linears, no activation)
+final HyperRMSNorm -> real LM head (W_re @ x_re + W_im @ x_im)
+```
+
+KV cache: the Python model has none; the C++ port adds one (post-GyRoPE k, v planes) - use the
+standard attention cache path. Stock rope helpers are not used.
+
+## Optional real smoke test
+
+If the toolchain needs a trivial end-to-end check before complex work: RealGPT with
+`norm: pre` is a pre-norm transformer with biases; its graph is the stock llama block with the
+norm/residual order swapped for `branch`, `f_norm_rms_eps = 1.19e-7`, and `output.bias`.
+Keep it a sanity test, not a deliverable.
 
 ## Complex representation and ops (M3/M4)
 

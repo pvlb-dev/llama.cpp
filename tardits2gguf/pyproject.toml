@@ -1,0 +1,29 @@
+[project]
+name = "tardits2gguf"
+version = "0.1.0"
+description = "TARDITS checkpoints -> GGUF for the llama.cpp port"
+readme = "README.md"
+authors = [
+    { name = "dsh", email = "dsh@pvlb.dev" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "gguf",
+    "tardits>=0.3.0",
+]
+
+[project.scripts]
+tardits2gguf = "tardits2gguf.convert:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch", marker = "sys_platform == 'linux'" }]
+gguf = { path = "../gguf-py", editable = true }
+
+[[tool.uv.index]]
+name = "pytorch"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

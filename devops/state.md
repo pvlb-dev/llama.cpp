@@ -1,97 +1,93 @@
 # State - decisions, status, roadmap, open questions
 
-The map is [`../AGENTS.md`](../AGENTS.md). This file is the running state: what was decided,
-what is done, what is next, and what only Master can answer. Update it whenever a milestone
-moves; raw recon notes live in [`research/`](research/).
+The map is [`../AGENTS.md`](../AGENTS.md). Raw recon: [`research/`](research/).
+Research tree (read-only): [`lina.md`](lina.md).
 
 ## Decisions
 
 | Date | Decision | Consequence |
 |---|---|---|
-| 2026-11-11 | **This repo is our private fork of upstream llama.cpp.** Placeholder commit `7e72663` replaced by upstream `956591f` (2026-11-11); `upstream` remote points at `mirrors/llama.cpp` | TARDITS archs/kernels live here; upstream stays mergeable; see [`upstream.md`](upstream.md) |
-| 2026-11-11 | **First milestone is GGUF export**, not C++ kernels | Converter in Python first; the C++ runtime is phase 2 |
-| 2026-11-11 | `ggml` and `llama.cpp` come from the `mirrors` org on the forge, not GitHub | Clones need no GitHub access; pin commits, see [`upstream.md`](upstream.md) |
-| 2026-11-11 | Scope = the three TARDITS families (`real`, `hyper`, `rat`), char-level tokenizer | See [`tardits.md`](tardits.md) and [`gguf-bridge.md`](gguf-bridge.md) |
+| 2026-11-11 | **This repo is our private fork of upstream llama.cpp.** Placeholder commit `7e72663` replaced by upstream `956591f`; `upstream` remote = `mirrors/llama.cpp` | TARDITS archs/kernels live here; upstream stays mergeable ([`upstream.md`](upstream.md)) |
+| 2026-11-11 | **Port target is `hyper` + `rat`; `real` is not a target** (Master, 2026-11-11) | real only as an optional 30-line smoke test; the plan does not depend on it |
+| 2026-11-11 | **GGUF export is the first milestone**, Python converter before C++ | [`gguf-bridge.md`](gguf-bridge.md) |
+| 2026-11-11 | **Python lives in a separate uv project `tardits2gguf/`** | upstream root `pyproject.toml` pins `requires-python >=3.10,<3.15`; tardits needs >=3.13. Extending the root project would edit upstream files and still fail resolution |
+| 2026-11-11 | Sources come from the forge `mirrors` org; `ggml` is vendored in-tree | no GitHub dependency, no submodules |
 
 ## Status
 
-Work state lives in the issues: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed), [#2](https://git.pvlb.dev/ml-lab/llama.cpp/issues/2) (M1 converter, open), [#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 arch, open).
-
 | Area | State |
 |---|---|
-| Fork / git | done: master = `956591f` + docs commit, signed as `dsh`, remotes configured ([`git.md`](git.md)) |
-| Project map + devops | this commit: `AGENTS.md`, 10 topic files, `input/` box |
-| Toolchain / stock build | **verified**: full CPU-only build 13m13s, `llama-cli 0.9.0-dev` (commit 956591f45), 72 ctest tests, `test-llama-archs` 151/151 - see [`build.md`](build.md) |
-| GGUF converter | **not started** - next milestone |
-| `tardits` arch in C++ | not started (phase 2) |
-| Android | not started (phase 3); integration target is WhaleDroid's local-inference provider |
+| Fork / git | done: `master` = upstream `956591f` + our commits, signed, pushed |
+| Project map + devops | done; 11 topic files + recon |
+| Python env | **done**: `tardits2gguf/.venv` - `tardits 0.3.0` (PyPI), `torch 2.15.0+cu132` (runs CPU-only), `gguf 0.19.0` editable from `./gguf-py` |
+| Checkpoint validation | **done**: PyPI tardits strict-loads the LinA checkpoints - RAT 44.76M floats (22.27M complex elements, 12L/512x64/b1024, ASCII-96) and hyper 11.26M floats (9L/296x8) |
+| Parity probe | **done**: scan vs recurrence max abs diff **7.83e-3** at T=16 (44M RAT); goldens must use `step` (LinA #23) |
+| Stock build | done earlier: CPU-only 13m13s, `llama-cli 0.9.0-dev` (commit `956591f45`) |
+| GGUF converter | **working** - `tardits2gguf/`; RAT 44M (388 tensors, 177.7 MB) and hyper 11M (292, 44.8 MB) convert with exact round-trip; stock `llama-gguf` reads them, stock `llama-cli` rejects `unknown model architecture: 'tardits'` (expected until M2) |
+| Goldens | **done** - `tardits2gguf/goldens/rat45m.*` and `hyper11m.*` (RAT: `step` path; scan-vs-step abs drift 5.07e-3 at T=44) |
+| `tardits` arch in C++ | not started (M2) |
+| Android | not started (M5) |
+
+Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
+[#2](https://git.pvlb.dev/ml-lab/llama.cpp/issues/2) (M1), [#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 - re-scope to RAT).
 
 ## Roadmap
 
-Milestones, not promises. Each ends with a reviewable artifact and a documented acceptance
-check.
+**M1 - GGUF export (RAT first).** `tardits2gguf/` converter: checkpoint + YAML + vocab ->
+GGUF with arch `tardits` metadata and split real/imag f32 tensors.
+- first real artifacts: RAT level 1 (`rat_l1_45m_22k.pt` / `rat_l1_33m` / `rat_l1_22m` with the
+  FineWeb ASCII-96 vocab), then HyperFormer level 1 (`hyper_11m`)
+- acceptance: re-read GGUF equals the split state_dict; `gguf-dump` clean; tokenizer round trip;
+  golden logits from the `step` path recorded next to the file
+- `real` only if a 1-hour smoke test of the plumbing is wanted
 
-**M0 - bootstrap (this commit).** Fork, map, devops files, toolchain verified (see
-[`build.md`](build.md)). Upstream recipes distilled into [`runtime.md`](runtime.md) and
-[`gguf-bridge.md`](gguf-bridge.md); TARDITS evidence in
-[`research/tardits-inventory.md`](research/tardits-inventory.md).
+**M2 - RAT level 1 runtime (C++).** Register `tardits` + `llm_arch_is_recurrent()`, load
+metadata/planes, single-token step graph (complex q/k/v linears, `v (x) conj(k)`, decay update,
+recall, SAIL, branch norm, real LM head), parity per op then end-to-end vs the Python `step`
+loop; prefill = unrolled steps first. First C++ milestone ([`cxx.md`](cxx.md)).
 
-**M1 - GGUF export.** A standalone `convert_tardits_to_gguf.py` (uses `gguf-py`, **no**
-`transformers` dependency) that turns a TARDITS checkpoint + its YAML into a GGUF file:
-- arch string + metadata (level, hyper_dim, n_head, n_embd, n_layer, block_size, norm,
-  vocab, tokenizer), tensor names per [`gguf-bridge.md`](gguf-bridge.md)
-- complex values stored as **split real/imag f32 tensors** (rationale in that file)
-- acceptance: `gguf-dump` is clean; stock llama.cpp tooling can read the metadata; a
-  RealGPT checkpoint produces the same logits as PyTorch for a fixed token sequence
-  (max-abs diff documented); the GGUF loads and generates in the fork
-- open sub-question: whether M1's "runs" means stock llama.cpp (needs an exact arch match)
-  or our fork with a minimal `tardits` arch - see open question 1
+**M3 - HyperFormer level 1 runtime.** Complex linears, GyRoPE, real-channel attention (+ KV
+cache, Python has none), SAIL, HyperRMSNorm; parity per level-1 config.
 
-**M2 - RealGPT runtime in the fork.** Register `tardits` arch, build the real-valued
-graph (norms, qkv, RoPE, causal attention, SwiGLU, output), greedy decode parity vs `tgen`.
-This is also the C++ training ground ([`cxx.md`](cxx.md)).
+**M4 - levels 2-4.** One new `ggml_cd_mul` elementwise op + load-time spread matrices for
+level >= 2 linears; loose but documented tolerances; level 4 keeps the exact recurrence.
 
-**M3 - hypercomplex.** Complex-pair ops (mul, conjugate), `HyperLinear` via a conversion-time
-real spread matrix (no custom matmul kernel needed), amplitude RMSNorm, GyRoPE, Hermitian
-attention, SAIL; parity per op and end-to-end for levels 1-4. Level >= 4 keeps the exact
-sequential recurrence (non-associative algebra).
+**M5 - Android.** Cross-build the fork (NDK r28c, arm64), run as the local `llama-server`
+behind WhaleDroid's provider; quant policy measured, not assumed ([`android.md`](android.md)).
 
-**M4 - RAT.** Linear fast-weight attention: chunked prefill scan + O(1) step, fixed-size
-state tensors, `forward == step` parity. Existing llama.cpp linear-attention/SSM archs are
-the template ([`runtime.md`](runtime.md)).
-
-**M5 - Android.** Cross-build the fork with the NDK (arm64), run it as the local
-`llama-server` behind WhaleDroid's provider entry; quant story (Q4_0/binary size/thermals)
-investigated after M2-M4, see [`android.md`](android.md).
-
-**M6 - sharing.** Decide what "share ggufs" means: release files without a runtime are only
-metadata-compatible; a usable release needs either our patched binaries or an upstreamed arch.
-Not before M2.
+**M6 - sharing.** Release GGUFs + patched binaries or upstream the arch (open question 5).
 
 ## Open questions (Master)
 
-1. **First export target:** RealGPT's default `norm: branch` is a post-norm variant that no
-   stock llama.cpp arch matches; `norm: pre` is closer to a Llama-style pre-norm block but
-   still has an attention-output bias and an LM-head bias. Recommendation: export `norm: pre`
-   for M1 and accept a minimal `tardits` arch in our fork (so "unmodified llama.cpp" is not a
-   hard M1 requirement); the branch variant follows for free once the arch exists.
-2. **Tokenizer target:** char-level vocab from Shakespeare (~65 tokens) means arbitrary text
-   contains unknown characters. For app use, switch to a byte-level vocab later, or accept
-   `unk` handling for the demo. Decide before M5, not before M1.
-3. **Quantization:** complex/hypercomplex weights do not map to the stock int quants. Policy
-   for M5: f16 weights first, then evaluate a complex-aware quant. Do not promise Q4_0 for
-   `hyper`/`rat` until measured.
-4. **Demo checkpoint:** which one is the showcase - Shakespeare toy, or the FineWeb 11-48M
-   runs? Affects the M6 release.
-5. **Upstreaming:** do we ever want the `tardits` arch merged upstream (real value: others can
-   run our GGUF with stock llama.cpp), or is the private fork + released binaries enough?
+1. **Runtime order:** RAT level 1 first (recommended: flagship, checkpoints exist, no
+   attention/rope machinery, recurrent support already in the tree) or HyperFormer first (more
+   standard transformer shape, exercises GyRoPE/SAIL early)?
+2. **Tokenizer:** char-level ASCII-96 is fine for the demo; full chat/app text needs a
+   byte-level vocab. Decide before M5, not before M1.
+3. **Quantization:** complex/hypercomplex weights do not map to stock int quants. For M5:
+   f16 first, then measure a complex-aware quant. Do not promise Q4_0 for `hyper`/`rat`.
+4. **Showcase checkpoint:** 44M FineWeb RAT (best result, 22.27M complex elements) or the
+   22M/33M for speed? Default: export all three, demo the 44M.
+5. **Distribution:** always a patched fork + released binaries, or also try to upstream the
+   `tardits` arch? Upstream is hostile to niche archs; our private binaries are the honest
+   default.
 
 ## Facts worth keeping
 
-- Upstream pinned commit: `956591f4570aa6636895d90439892fef7c075b17` (2026-11-11, mirrors/llama.cpp).
-- TARDITS source of truth: `ml-lab/tardits` - `docs/model-internals.md` and `AGENTS.md`; the
-  local read-only checkout on this box is `~/Projects/tardits` (never modify it from here).
-- The previous placeholder commit `7e72663` (Master's initial README/LICENSE) is still
-  reachable in `origin`'s reflog for rollback.
-- This repo is private, but GGUF/checkpoint files are still kept out of git (`*.gguf`, `*.pt`,
-  `models/`); converted files go to `models/tardits/` (gitignored).
+- Upstream pinned: `956591f4570aa6636895d90439892fef7c075b17` (mirrors/llama.cpp).
+- Python project: `tardits2gguf/` (`uv run ...`; `UV_CACHE_DIR=$PWD/.uv-cache` is ignored by
+  the sandbox - always set it, plus `UV_PYTHON_INSTALL_DIR`).
+- Torch note: the venv has PyPI `torch 2.15.0+cu132` (runs CPU-only fine); the `pytorch` CPU
+  index pin did not take effect for this resolution. Revisit only if disk/download matters.
+- Vocab order is the **file order**, never `sorted(set)` (FineWeb `\n`=95, Shakespeare `\n`=0);
+  see [`research/lina-notes.md`](research/lina-notes.md) §3.
+- `tardits2gguf/` is a standalone uv project on purpose (upstream root `requires-python`
+  `>=3.10,<3.15` vs tardits `>=3.13`); always set `UV_CACHE_DIR=$PWD/.uv-cache` (sandbox).
+- TARDITS param counts: PyTorch `numel()` counts complex elements as one, so 22.27M
+  "params" = 44.76M real floats. GGUF F32 bytes = 2 x complex count x 4.
+- Goldens for the 44M RAT: prompt "The quick brown fox jumps over the lazy dog." (44 ids,
+  FineWeb ASCII-96), `goldens/rat45m.npz`; greedy 8 = `[14, 0, 65, 78, 68, 0, 84, 72]`.
+  Hyper 11M greedy 8 = `[0, 52, 72, 69, 0, 83, 84, 79]`. RAT goldens are the `step` recurrence;
+  the scan (`forward`) is ~5e-3 absolute away and is not a reference.
+- Research tree: `~/Projects/Deeps/LinA` (read-only); RAT2 is on hold (operator decision
+  2026-10-30) - port shipped RAT v1, not RAT2.

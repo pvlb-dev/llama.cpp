@@ -28,3 +28,29 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   placeholder; this commit is reverted with `git revert <sha>` (docs only, no system change).
 - **Note:** the one-time placeholder replacement is the only force-push on `master`; from
   here on, `master` moves forward only (see `devops/git.md`).
+
+## 2026-11-11T18:30Z - Re-scope to hyper + RAT; Python env; converter and goldens
+
+- **Changed:**
+  - scope: the port targets **`hyper` + `rat`** (Master, 2026-11-11); `real` is demoted to an
+    optional plumbing smoke test. Re-scoped `AGENTS.md`, `devops/state.md`,
+    `devops/gguf-bridge.md`, `devops/runtime.md`, `devops/cxx.md`, `devops/tardits.md`,
+    `TARDITS.md`; new `devops/lina.md` + `devops/research/lina-notes.md` (RAT research tree
+    digest, read-only).
+  - `tardits2gguf/` added as a standalone uv project (Python 3.13): `tardits 0.3.0` from PyPI,
+    `torch 2.15.0+cu132` (CPU runtime), `gguf 0.19.0` editable from `./gguf-py`; workspace-local
+    `UV_CACHE_DIR`/`UV_PYTHON_INSTALL_DIR` (sandbox).
+  - converter `tardits2gguf/src/tardits2gguf/convert.py` (split real/imag planes, flattened
+    2-D tensors, lm_head row permutation, exact round-trip check); `goldens.py` for reference
+    outputs.
+- **Verified:**
+  - PyPI tardits 0.3.0 strict-loads the LinA checkpoints (RAT 44.76M floats = 12L/512x64/b1024,
+    hyper 11.26M floats = 9L/296x8) - no version skew.
+  - `rat45m.gguf` 388 tensors / 177.7 MB and `hyper11m.gguf` 292 / 44.8 MB; converter round-trip
+    compares bit-identical; `gguf_dump.py` shows 23 KV pairs; `llama-gguf ... r n` reads it;
+    stock `llama-cli` fails with `unknown model architecture: 'tardits'` (correct until M2).
+  - goldens: `tardits2gguf/goldens/{rat45m,hyper11m}.{npz,json}`; RAT greedy 8 =
+    `[14, 0, 65, 78, 68, 0, 84, 72]`; scan-vs-step abs drift 5.07e-3 at T=44 (LinA #23 -> goldens
+    are the `step` path).
+- **Rollback:** revert this commit; `models/`, `.uv-cache/`, `.uv/`, `tardits2gguf/.venv/` are
+  gitignored; checkpoints stay in the read-only LinA tree.

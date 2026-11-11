@@ -6,29 +6,31 @@ C++ runtime second, Android third.**
 
 TARDITS is a research library of complex- and hypercomplex-valued language models
 (Cayley-Dickson levels C, H, O, S) plus **RAT**, a linear fast-weight attention with O(1)
-decode. llama.cpp is the C/C++ inference engine on ggml that the rest of the world uses to
-run GGUF files - including our phone.
+decode. The port targets the two models that matter: **HyperFormer** (`hyper`) and **RAT**
+(`rat`). The `real` model is the "GPT from scratch" tutorial baseline and is not a port target.
 
 ## Why this exists
 
 | Goal | Reality check |
 |---|---|
-| Share TARDITS models as GGUF | GGUF is a container; a file is only runnable where the loader knows the arch. We start with conversion, then arch support here |
+| Share TARDITS hyper/RAT models as GGUF | GGUF is a container; a file is only runnable where the loader knows the arch. We start with conversion, then arch support here |
 | Run TARDITS on a phone | llama.cpp already cross-compiles for Android and backs WhaleDroid's local inference provider. A patched `llama-server` + our arch is the path |
-| Keep the research stack untouched | TARDITS stays PyTorch/Python; this repo only reads its checkpoints and YAML |
+| Keep the research stack untouched | TARDITS stays PyTorch/Python; this repo only reads checkpoints/configs/vocabs from the research tree (read-only) |
 
 ## Status
 
-Nothing runnable yet. **M1: GGUF export** is the current milestone.
+**M1: GGUF export** is the current milestone. The Python env is up, real checkpoints validate,
+the converter is being written.
 
 | Family | `arch` | Plan |
 |---|---|---|
-| RealGPT | `real` | first: real-valued graph, then full parity with `tgen` |
-| HyperFormer | `hyper` (level 1-4) | complex pairs as real tensors; `HyperLinear` folded to a real matmul at conversion; level >= 4 exact sequential recurrence |
-| RAT | `rat` | recurrent state + chunked prefill scan; `forward == step` parity |
+| RAT | `rat` | **first**: level 1 uses only stock ggml ops (complex = real pairs); recurrent state + complex decay; `step` parity |
+| HyperFormer | `hyper` (level 1-4) | second: complex linears, GyRoPE (learned hypercomplex rotation), real-part attention, SAIL; level >= 2 needs the `cd_mul` kernel |
+| RealGPT | `real` | tutorial baseline, not a target (optional smoke test only) |
 
-Roadmap, decisions and the open questions for Master: [devops/state.md](devops/state.md).
-Project map for agents: [AGENTS.md](AGENTS.md).
+Roadmap, decisions and open questions: [devops/state.md](devops/state.md). Project map for
+agents: [AGENTS.md](AGENTS.md). Research tree (checkpoints, configs, findings):
+[devops/lina.md](devops/lina.md).
 
 ## Trying it (once M1 lands)
 
@@ -37,17 +39,24 @@ Project map for agents: [AGENTS.md](AGENTS.md).
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF
 cmake --build build -j 6
 
-# convert a TARDITS checkpoint (planned script, M1)
-python convert_tardits_to_gguf.py --ckpt examples/saved/real.pt --config examples/configs/real.yaml \
-    --vocab examples/saved/shakespeare/vocab.txt -o models/tardits/real.gguf
+# converter lives in its own uv project
+cd tardits2gguf
+export UV_CACHE_DIR="$PWD/../.uv-cache"
+uv run python -m tardits2gguf.convert \
+  --ckpt ~/Projects/Deeps/LinA/.cache/rat2/rat_l1_45m_22k.pt \
+  --config ~/Projects/Deeps/LinA/experiments/configs/fineweb/rat_l1_45m.yaml \
+  --vocab ~/Projects/Deeps/LinA/.cache/kaggle/prep-out/fineweb/vocab.txt \
+  -o ../models/tardits/rat45m.gguf
 
-# inspect, then run
-PYTHONPATH=gguf-py ./gguf-py/gguf/scripts/gguf_dump.py models/tardits/real.gguf
-./build/bin/llama-cli -m models/tardits/real.gguf -p "ROMEO:" -n 32
+# numeric goldens for the C++ parity tests (RAT: step recurrence)
+uv run python -m tardits2gguf.goldens --ckpt ... --vocab ... -o goldens/rat45m
+
+# inspect (stock tooling reads the container; only the arch is unknown until M2)
+uv run python ../gguf-py/gguf/scripts/gguf_dump.py ../models/tardits/rat45m.gguf
 ```
 
 The upstream tree is untouched by our docs; the fork's additions are `AGENTS.md`,
-`TARDITS.md`, `LOG.md`, `devops/`, and the converter script.
+`TARDITS.md`, `LOG.md`, `devops/`, `tardits2gguf/`.
 
 ## Upstream
 

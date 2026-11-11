@@ -1,8 +1,10 @@
 # TARDITS - the model source of truth (port view)
 
-What we are porting, and which invariants must survive. The canonical docs stay in
-`ml-lab/tardits` ([`AGENTS.md`](https://git.pvlb.dev/ml-lab/tardits) and
-`docs/model-internals.md`); this page is the port-focused digest. Exact tensor names and the
+What we are porting, and which invariants must survive. The port targets **`hyper` and
+`rat`**; `real` is the tutorial baseline and not a goal. Research checkpoints/configs live in
+the LinA tree ([`lina.md`](lina.md)). The canonical docs stay in `ml-lab/tardits`
+([`AGENTS.md`](https://git.pvlb.dev/ml-lab/tardits) and `docs/model-internals.md`); this page
+is the port-focused digest. Exact tensor names and the
 op inventory: [`research/tardits-inventory.md`](research/tardits-inventory.md).
 GGUF mapping: [`gguf-bridge.md`](gguf-bridge.md). C++ side: [`runtime.md`](runtime.md).
 
@@ -13,7 +15,7 @@ another project's working tree. Bits we need are read from it or copied into `de
 
 | `arch` | class | attention | levels | shipped config |
 |---|---|---|---|---|
-| `real` | `RealGPT` | causal softmax + NeoX RoPE + SwiGLU + KV cache | 0 | `real.yaml` |
+| `real` | `RealGPT` | causal softmax + NeoX RoPE + SwiGLU + KV cache | 0 | `real.yaml` (not a port target) |
 | `hyper` | `HyperFormer` | real part of Hermitian `QK†`, softmax; no KV cache | 1-4 | `complex`, `quaternion`, `octonion`, `sedenion` |
 | `rat` | `RAT` | linear fast-weight memory, learned hypercomplex decay; O(1) decode | 1-4 | `rat`, `inter` |
 
@@ -71,27 +73,40 @@ renormalize, never assume `|gamma| = 1`. No RoPE, no KV cache; state is fixed si
    reference and avoids f32 overflow/chunk heuristics).
 2. **No scan at level >= 4** - the algebra is non-alternative; only the exact sequential
    recurrence is valid.
-3. **`gamma` is already capped** - do not renormalize at load; trained `|gamma|` can be < 1
-   (that is the memory horizon).
+3. **`gamma` is stored as trained** - do not renormalize, and do not assume `|gamma| <= 1`.
+   The `gamma_max` cap runs trainer-side after each optimizer step, not at save time, so
+   pre-cap checkpoints can exceed 1 (13.5k pre-`#23` 44M: `1.0010`; 33M 22k s1337: `1.00099`).
+   The M1 pick (`rat2/rat_l1_45m_22k.pt`) is audited at `0.99951`. `|gamma| < 1` is the memory
+   horizon; above 1 grows the state. Audit, never clamp.
 4. **RAT order matters** - `v ⊗ conj(k)` (value left), recall `(S ⊗ q)` summed over the key
    axis, `scale = 1/sqrt(n*hs)`; non-commutative at level >= 2.
 5. **Three complex orderings exist in the code** - canonically `r0,i0,r1,i1,...`; a wrong
    interleave silently permutes quaternion axes (GyRoPE tests pin it). Derive the CD
    multiplication table from the recursion, never hand-write octonion signs.
+6. **RAT has no positional offsets** - `Rattention.step(x, state, pos)` ignores `pos`, there is
+   no RoPE, no position table; the only order is the recurrence. Parity scope is
+   `T <= block_size` (1024 = `n_ctx_train`).
 6. **HyperRMSNorm is not RMSNorm** - `rms = rsqrt(2*mean(real^2) + 1e-6)`, see
    [`runtime.md`](runtime.md) for the stock-kernel equivalent.
 7. **RealGPT RoPE is NeoX-style** - if mapping onto a stock arch, permute q/k at conversion;
    our own arch can call the NEOX rope mode directly.
 8. **`block_size` is the training window, not a hard cap** - beyond it both models
    extrapolate; only speed claims are fair there.
+9. **Parity goldens come from the `step` recurrence, not the training scan** - the level-1
+   de Moivre scan drifts (measured 7.83e-3 abs logit diff at T=16 on the 44M RAT; LinA #23).
+   `forward`/`prefill` are the scan; `step` is the reference.
+10. **RAT2 is on hold** (operator decision 2026-10-30, negative result) - do not port
+    `experiments/rat2/` or `dagorat`/bidirectional; the target is shipped RAT v1.
 
 ## Checkpoints
 
 `torch.save({"model_state_dict": ..., "config": ModelConfig})`, loaded with
-`weights_only=False` (pickle; trusted local files only), strict `load_state_dict`. Persistent
-buffers in the state dict: `blocks.i.sa.tril` (all families) and `blocks.i.sa.rope.t` (hyper);
-drop them. Level 1 uses `..._proj.linear.weight`, level >= 2 uses `..._proj.weight` - branch on
-level. Old checkpoints may reference `tardits.modules.conf.ModelConfig` and not unpickle.
+`weights_only=False` (pickle; trusted local files only), strict `load_state_dict`. Buffers:
+`blocks.i.sa.tril` (real/hyper) and `blocks.i.sa.rope.t` (hyper) - **RAT has none**. Level 1
+uses `..._proj.linear.weight`, level >= 2 uses `..._proj.weight` - branch on level. Very old
+checkpoints may reference `tardits.modules.conf.ModelConfig` (module deleted) and not unpickle;
+all modern ones use `tardits.models.base.ModelConfig` (shim recipe in
+[`research/lina-notes.md`](research/lina-notes.md)).
 
 ## Differences from the research repo (do not "fix" them here)
 

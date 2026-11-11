@@ -39,7 +39,8 @@ exception design (llama.cpp barely uses exceptions).
 | 1 | `src/llama-arch.h`, `src/llama-arch.cpp` | `llm_arch` enum, name maps, tensor-name map - our arch is added here |
 | 2 | `docs/development/HOWTO-add-model.md` | the canonical recipe (also in `skills/add-new-model/SKILL.md`) |
 | 3 | `src/models/llama.cpp` | the simplest complete arch: norm, qkv, rope, attn, mlp, output |
-| 4 | `src/llama-graph.h` / `src/llama-graph.cpp` | reusable helpers: `build_attn`, `build_mlp`, `build_norm`, `build_lora_mm` |
+| 4 | `src/models/rwkv7.cpp`, `mamba2.cpp`, `qwen3next.cpp`, `delta-net-base.cpp` | recurrent / linear-attention arches - our RAT template, with `build_rs` state I/O |
+| 5 | `src/llama-graph.h` / `src/llama-graph.cpp` | reusable helpers: `build_attn`, `build_mlp`, `build_norm`, `build_lora_mm`, `build_rs` |
 | 5 | `src/llama-model.cpp`, `src/llama-model-loader.cpp` | model mapping, hparam loading, tensor loading |
 | 6 | `ggml/include/ggml.h` | the complete op vocabulary; check here before inventing an op |
 | 7 | `examples/eval-callback/` | dumps the eval graph - the fast way to see what your graph actually does |
@@ -82,15 +83,21 @@ gdb --args ./build-debug/bin/llama-cli -m models/tardits/x.gguf -p "hello" -n 8
 
 ## First C++ milestones (each one is a reviewable commit)
 
-1. **Skeleton arch**: add `tardits` to the arch enum/name maps; load a converted GGUF's
-   hparams; build a graph of token embedding -> output norm -> output; print logits for a
-   fixed token id. Check: C++ logits vs PyTorch `embedding -> ln_f -> lm_head` max-abs diff.
-2. **One real block**: attn norm, qkv split, RoPE, causal attention, out projection, SwiGLU.
-   Check: per-layer output vs PyTorch for a fixed `[B, T]` input, tolerance `< 1e-4` (f32).
-3. **Full RealGPT forward** and greedy decode of 8 tokens vs `tgen` on the same checkpoint.
-4. **Complex ops** as real-pair ops: complex mul, `HyperLinear` (precomputed real spread
-   matrix in the converter), amplitude RMSNorm, GyRoPE, Hermitian attention, SAIL.
-5. **RAT**: prefix-scan prefill + O(1) step, state tensors, parity of `forward == step`.
+RAT level 1 first - it needs no attention/rope machinery, and its Python reference is the
+`step` recurrence, which makes a tight parity loop easy.
 
-Steps 4-5 are where the actual research port lives; do not start them before steps 1-3 are
-green - they are how you learn the codebase with a tight feedback loop.
+1. **Skeleton arch**: `tardits` in the arch enum/name maps; load metadata from the converted
+   GGUF; build a graph of token embedding -> output norm -> output for RAT; print logits for
+   one fixed token. Check: matches PyTorch for the same 1-token input, max-abs `< 1e-4`.
+2. **Complex linears**: split planes, 4 `MUL_MAT` per complex projection, bias; parity against
+   the Python layer for fixed random inputs (a scratch C++/python pair, not the full model).
+3. **One RAT layer step**: `v (x) conj(k)`, decay update with `gamma`, recall, SAIL, branch
+   norm. Compare the state and logits against `RAT.step` for one token - this is the core of
+   the port.
+4. **Full RAT forward + greedy 8 tokens**: unroll steps for prefill; reproduce
+   `[0, 42, 65, 78, 14, 0, 17, 16]` on the 44M checkpoint (goldens in `tardits2gguf/`).
+5. **HyperFormer level 1**: GyRoPE rotors, real-channel attention + KV cache, SAIL planes;
+   parity per config.
+6. **Levels 2-4**: the `cd_mul` op and spread matrices, looser tolerances.
+
+Do not start 5-6 before 1-4 are green - they are how you learn the codebase with a tight loop.

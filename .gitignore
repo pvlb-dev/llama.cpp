@@ -159,3 +159,10 @@ AGENTS.local.md
 !/devops/input/README.md
 *.pt
 /models/tardits/
+
+# --- our uv project cache (workspace-local, sandbox-safe) ---
+/.uv-cache/
+/.uv/
+
+# --- our uv project venv (nested; upstream ignores only the root .venv) ---
+/tardits2gguf/.venv/
