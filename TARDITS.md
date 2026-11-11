@@ -19,10 +19,10 @@ decode. The port targets the two models that matter: **HyperFormer** (`hyper`) a
 
 ## Status
 
-**M2: RAT and M3: HyperFormer both run in llama.cpp.** `tardits` (recurrent) and
-`tardits-hyper` (attention) load their GGUFs, match PyTorch to ~2-3e-6 on a 44-token prefill,
-and stock `llama-completion` generates text from both. Next: levels 2-4 (`cd_mul`), then
-Android.
+**M2/M3: RAT and HyperFormer level 1 run in llama.cpp; M4a: HyperFormer levels 2-4 too.**
+`tardits` (recurrent) and `tardits-hyper` (attention, quaternion/octonion/sedenion) match
+PyTorch to ~3-7e-7 on a 44-token prefill, and stock `llama-completion` generates text from all
+of them. Next: RAT levels 2-4, then Android.
 
 | Family | `arch` | Plan |
 |---|---|---|

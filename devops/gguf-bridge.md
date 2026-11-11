@@ -142,6 +142,26 @@ Ordering rules (the most likely silent-divergence bug, inventory 4.1):
 One arch (`tardits`) with a family switch, not three arch strings: the families share embedding,
 norm and head code; the graph branches on `tardits.arch`. `n_ctx_train = block_size`.
 
+## Level >= 2 (hypercomplex) tensor format
+
+For `level >= 2` the converter writes **single real tensors** instead of `.real`/`.imag` plane
+pairs. A channel holds n = 2^level reals in interleaved component order
+(`[re_0, im_0, re_1, im_1, ...]` - the order the Python `HyperLinear` uses):
+
+| checkpoint | GGUF | shape |
+|---|---|---|
+| `token_embedding.weight [V,C,hd]` | `token_embd.weight` | `[C*n,V]` interleaved per channel |
+| `blocks.i.sa.{q,k,v,out}_proj.weight [out,in,hd]` | `blk.i.attn_{q,k,v,output}.weight` | real spread `[in*n, out*n]` |
+| same `.bias` | `blk.i.attn_*.bias` | `[out*n]` |
+| `blocks.i.sail.{w1,w2,w3}.*` | `blk.i.ffn_{gate,up,down}.*` | same spread rules |
+| `blocks.i.sa.rope.theta` / `.axis_params` | `blk.i.rope_theta.weight`, `blk.i.rope_axis.weight` | `[hs,H]`, `[n-1,hs,H]` (axis normalized) |
+| `blocks.i.ln1/ln2`, `ln_f` | `blk.i.attn_norm/ffn_norm`, `output_norm` | `[C]` |
+| `lm_head.lin.weight` | `output.weight` | `[C*n,V]`, columns permuted to interleaved order |
+
+The spread matrices are **probed** from the reference module (n basis vectors per input channel);
+the checkpoint's multiplication convention is not textbook, so deriving them on paper is a trap.
+RAT levels 2-4 are not converted yet (M4b).
+
 ## Tensor names (checkpoint -> GGUF)
 
 Storage rule: complex tensors become **two f32 tensors** named `<name>.real` / `<name>.imag`;

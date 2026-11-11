@@ -11701,6 +11701,80 @@ void ggml_compute_forward_top_k_mask(
     }
 }
 
+// ggml_compute_forward_cd_mul
+
+// CD product on complex vectors (torch.complex64 layout inside one element):
+// (a1,a2)*(b1,b2) = (a1*b1 - conj(b2)*a2, b2*a1 + a2*conj(b1))
+static void cd_conj_c(const double * re, const double * im, int m, double * ore, double * oim);
+static void cd_mul_c(const double * are, const double * aim,
+                     const double * bre, const double * bim,
+                     int m, double * ore, double * oim);
+
+static void cd_conj_c(const double * re, const double * im, int m, double * ore, double * oim) {
+    if (m == 1) { ore[0] = re[0]; oim[0] = -im[0]; return; }
+    const int h = m/2;
+    cd_conj_c(re, im, h, ore, oim);
+    for (int i = 0; i < h; ++i) { ore[h+i] = -re[h+i]; oim[h+i] = -im[h+i]; }
+}
+
+static void cd_mul_c(const double * are, const double * aim,
+                     const double * bre, const double * bim,
+                     int m, double * ore, double * oim) {
+    if (m == 1) {
+        ore[0] = are[0]*bre[0] - aim[0]*bim[0];
+        oim[0] = are[0]*bim[0] + aim[0]*bre[0];
+        return;
+    }
+    const int h = m/2;
+    // split halves
+    std::vector<double> a1r(are, are+h), a1i(aim, aim+h), a2r(are+h, are+m), a2i(aim+h, aim+m);
+    std::vector<double> b1r(bre, bre+h), b1i(bim, bim+h), b2r(bre+h, bre+m), b2i(bim+h, bim+m);
+    std::vector<double> cb2r(h), cb2i(h), cb1r(h), cb1i(h);
+    cd_conj_c(b2r.data(), b2i.data(), h, cb2r.data(), cb2i.data());
+    cd_conj_c(b1r.data(), b1i.data(), h, cb1r.data(), cb1i.data());
+    std::vector<double> t1r(h), t1i(h), t2r(h), t2i(h), t3r(h), t3i(h), t4r(h), t4i(h);
+    cd_mul_c(a1r.data(), a1i.data(), b1r.data(), b1i.data(), h, t1r.data(), t1i.data()); // a1*b1
+    cd_mul_c(cb2r.data(), cb2i.data(), a2r.data(), a2i.data(), h, t2r.data(), t2i.data()); // conj(b2)*a2
+    cd_mul_c(b2r.data(), b2i.data(), a1r.data(), a1i.data(), h, t3r.data(), t3i.data()); // b2*a1
+    cd_mul_c(a2r.data(), a2i.data(), cb1r.data(), cb1i.data(), h, t4r.data(), t4i.data()); // a2*conj(b1)
+    for (int i = 0; i < h; ++i) {
+        ore[i]     = t1r[i] - t2r[i];
+        oim[i]     = t1i[i] - t2i[i];
+        ore[h+i]   = t3r[i] + t4r[i];
+        oim[h+i]   = t3i[i] + t4i[i];
+    }
+}
+
+// converts interleaved reals -> complex arrays, runs cd_mul_c, converts back
+static void cd_mul_interleaved(const float * a, const float * b, float * o, int level) {
+    const int n  = 1 << level;
+    const int hd = n/2;
+    std::vector<double> ar(hd), ai(hd), br(hd), bi(hd), orr(hd), oi(hd);
+    for (int k = 0; k < hd; ++k) { ar[k] = a[2*k]; ai[k] = a[2*k+1]; br[k] = b[2*k]; bi[k] = b[2*k+1]; }
+    cd_mul_c(ar.data(), ai.data(), br.data(), bi.data(), hd, orr.data(), oi.data());
+    for (int k = 0; k < hd; ++k) { o[2*k] = (float) orr[k]; o[2*k+1] = (float) oi[k]; }
+}
+
+void ggml_compute_forward_cd_mul(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    const int level = ggml_get_op_params_i32(dst, 0);
+    const int64_t n = dst->ne[0];
+    const int64_t n_elem = dst->ne[1]*dst->ne[2]*dst->ne[3];
+
+    const int64_t start = (n_elem * params->ith    ) / params->nth;
+    const int64_t end   = (n_elem * (params->ith+1)) / params->nth;
+
+    const float * a = (const float *) dst->src[0]->data;
+    const float * b = (const float *) dst->src[1]->data;
+    float * o = (float *) dst->data;
+    GGML_ASSERT(n == (1 << level));
+
+    for (int64_t e = start; e < end; ++e) {
+        cd_mul_interleaved(a + e*n, b + e*n, o + e*n, level);
+    }
+}
+
 // ggml_compute_forward_tardits_scan
 
 static void ggml_compute_forward_tardits_scan_f32(

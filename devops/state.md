@@ -26,8 +26,9 @@ Research tree (read-only): [`lina.md`](lina.md).
 | GGUF converter | **working** - `tardits2gguf/`; RAT 44M (388 tensors, 177.7 MB) and hyper 11M (292, 44.8 MB) convert with exact round-trip; stock `llama-gguf` reads them, stock `llama-cli` rejects `unknown model architecture: 'tardits'` (expected until M2) |
 | Goldens | **done** - `tardits2gguf/goldens/rat45m.*` and `hyper11m.*` (RAT: `step` path; scan-vs-step abs drift 5.07e-3 at T=44) |
 | `tardits` arch (RAT) | **M2 done**: recurrent state via `llama_memory_recurrent`, fused `ggml_tardits_scan`; prefill parity **3.3e-6**, greedy exact, generates text |
-| `tardits-hyper` arch (HyperFormer) | **M3 done**: attention + KV cache, GyRoPE (ggml cos/sin), real-channel attention, folded real out_proj (converter), SAIL; single-step **1.9e-6**, prefill-44 **1.9e-6**, greedy exact, generates text |
-| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `tardits2gguf/tools/check_parity.sh` (4 checks: single-step + prefill-44 for both families); goldens in `tardits2gguf/goldens/` |
+| `tardits-hyper` arch (HyperFormer) | **M3 done** (level 1): attention + KV cache, GyRoPE, folded real out_proj, SAIL; parity 1.9e-6 |
+| `tardits-hyper` levels 2-4 | **M4a done**: `ggml_cd_mul` op, probe-derived spread matrices, interleaved component layout; quaternion **5.1e-7**, octonion **5.4e-7**, sedenion **3.3e-7** (single-step) and ~4-7e-7 prefill-44, greedy exact, all generate |
+| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (10 checks: single-step + prefill-44 for RAT, hyper level 1, quaternion, octonion, sedenion); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
@@ -66,8 +67,12 @@ real matrix at conversion and applied by `build_attn`. Verified in
 `tardits2gguf/tools/check_parity.sh`: 4/4 PASS (`rat` 3.3e-6 / 3.8e-6, `hyper` 1.9e-6 / 1.9e-6),
 greedy chains exact, both families generate via stock `llama-completion`.
 
-**M4 - levels 2-4.** One new `ggml_cd_mul` elementwise op + load-time spread matrices for
-level >= 2 linears; loose but documented tolerances; level 4 keeps the exact recurrence.
+**M4 - levels 2-4. Partially done (M4a, HyperFormer).** `ggml_cd_mul` (CPU f32, levels 1-4)
+plus probe-derived real spread matrices for every hypercomplex linear; interleaved component
+layout per channel; GyRoPE generalised to n components; HyperRMSNorm uses the same
+rms_norm/sqrt(2) trick. Levels 2-4 parity all ~3-7e-7 with exact greedy. Remaining (M4b):
+RAT levels 2-4 (hypercomplex state/gamma/ingest/recall need a bilinear outer-product op and a
+level-aware scan) and a true CTest fixture (#6).
 
 **M5 - Android.** Cross-build the fork (NDK r28c, arm64), run as the local `llama-server`
 behind WhaleDroid's provider; quant policy measured, not assumed ([`android.md`](android.md)).

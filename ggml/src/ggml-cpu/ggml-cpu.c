@@ -2105,6 +2105,10 @@ static void ggml_compute_forward(struct ggml_compute_params * params, struct ggm
             {
                 ggml_compute_forward_tardits_scan(params, tensor);
             } break;
+        case GGML_OP_CD_MUL:
+            {
+                ggml_compute_forward_cd_mul(params, tensor);
+            } break;
         case GGML_OP_SOLVE_TRI:
             {
                 ggml_compute_forward_solve_tri(params, tensor);
@@ -2472,6 +2476,11 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_TARDITS_SCAN:
             {
                 n_tasks = MIN(n_threads, node->src[0]->ne[2]);
+            } break;
+        case GGML_OP_CD_MUL:
+            {
+                const int64_t n_elem = node->ne[1]*node->ne[2]*node->ne[3];
+                n_tasks = MIN(n_threads, (int) n_elem);
             } break;
         case GGML_OP_WIN_PART:
         case GGML_OP_WIN_UNPART:

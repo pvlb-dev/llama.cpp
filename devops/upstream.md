@@ -57,7 +57,7 @@ Modified upstream files (keep this list short): `src/llama-arch.h`, `src/llama-a
 `src/models/models.h`, `src/llama-model.cpp`, `tests/test-llama-archs.cpp` (exclude the arch
 from the synthetic fixture), `tests/CMakeLists.txt`, `.gitignore`, and (M2b, done)
 `ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/{ops.h,ops.cpp,ggml-cpu.c}` for
-the fused `ggml_tardits_scan` op.
+the fused `ggml_tardits_scan` and elementwise `ggml_cd_mul` ops.
 Not touched: `src/llama-model-saver.cpp` (save is disabled for `tardits` instead) and
 `src/llama-hparams.*` (state size is derived from the existing ssm fields).
 

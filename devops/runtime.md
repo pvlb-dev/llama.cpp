@@ -223,3 +223,26 @@ Everything else should be new files. Review `git diff upstream/master --stat` be
   KV-cache batching. No `test-backend-ops` case for `ggml_tardits_scan` yet.
 - **Regression fixture:** `tardits2gguf/tools/check_parity.sh` runs the four numeric checks
   (single-step + prefill-44 for both families) against the goldens, tolerance configurable.
+
+## M4a status (2026-11-11) - HyperFormer levels 2-4 (quaternion/octonion/sedenion)
+
+- **Layout.** For level >= 2 a channel carries n = 2^level reals, interleaved per channel
+  (`[re_0, im_0, re_1, im_1, ...]`, the order Python's HyperLinear uses). Activations are one
+  real tensor `{n, C, T}`; embeddings are `{C*n, V}` (the generic `build_inp_embd` cannot be used,
+  so the graph carries a tiny token-id input struct).
+- **Spread matrices, probed not derived.** Every hypercomplex linear (q/k/v/out, SAIL w1/w2/w3)
+  is real-linear in its input, so the converter probes the reference `HyperLinear` module with the
+  n basis vectors per channel and stores the exact `[C*n, C*n]` matrix + `[C*n]` bias. This also
+  caught the lm-head component order (Python flatten is per channel `[re_*.., im_*..]`, runtime is
+  interleaved, so the lm-head columns are permuted at conversion).
+- **`ggml_cd_mul`** (`ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/ops.cpp`):
+  elementwise Cayley-Dickson product on `{n, ...}` tensors, level 1-4 in op params. Recursive
+  complex-vector kernel (n<=16); used by SAIL and by GyRoPE (rotor `cd_mul`).
+- **GyRoPE:** rotor `[cos(phi), sin(phi)*u_0, ...]` in interleaved order (theta/axis from GGUF),
+  built with `ggml_cos`/`ggml_sin` + repeats, applied with `cd_mul`; identity at pos 0.
+- **HyperRMSNorm:** same trick as level 1 - `rms_norm` over the n*C reals with weight repeated n
+  times and divided by sqrt(2), eps 5e-7.
+- **Attention:** head dim `n*hs`, value channels flattened the same way; `build_attn` with
+  `wo=nullptr`, then the spread out_proj + bias in the graph.
+- **Parity:** `check_parity.sh` covers single-step + prefill-44 for level 1 (RAT/hyper) and levels
+  2-4 (random-init fixtures, `tools/make_random_fixtures.py`); all 10 checks PASS.

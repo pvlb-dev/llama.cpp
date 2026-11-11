@@ -116,3 +116,20 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   `[0, 52, 72, 69, 0, 83, 84, 79]` identical, RAT unchanged; both families generate via stock
   `llama-completion`; `test-llama-archs` skips both archs (151/151 passed).
 - **Rollback:** revert this commit; `models/` GGUFs are gitignored.
+
+## 2026-11-11T20:30Z - M4a: HyperFormer levels 2-4 (quaternion, octonion, sedenion)
+
+- **Changed:**
+  - new `ggml_cd_mul` op (CPU f32, levels 1-4) for the elementwise Cayley-Dickson product.
+  - converter: level >= 2 path - single real tensors, probe-derived spread matrices for every
+    hypercomplex linear, interleaved component layout, lm-head column permutation, GyRoPE
+    theta/axis, `tardits-hyper` arch string (same as level 1).
+  - graph: level >= 2 branch - custom token-id input (embeddings are n*C wide), `{n,C,T}`
+    layout, GyRoPE rotor via ggml_cos/sin + cd_mul, attention over n*hs real channels with
+    `wo=nullptr` then spread out_proj, generalised HyperRMSNorm; RAT still level 1 only.
+  - fixtures/regression: `tools/make_random_fixtures.py` (deterministic random-init quat/oct/sed
+    checkpoints), `check_parity.sh` extended to 10 checks.
+- **Verified:** quat single-step 5.066e-07 / prefill 6.557e-07; oct 5.364e-07 / 4.768e-07;
+  sed 3.278e-07 / 3.874e-07; all greedy chains exact; level-1 RAT/hyper regression unchanged;
+  all five GGUFs generate via `llama-completion`. `check_parity.sh` 10/10 PASS.
+- **Rollback:** revert this commit; `models/` GGUFs/checkpoints are gitignored.

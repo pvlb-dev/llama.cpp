@@ -607,6 +607,7 @@ extern "C" {
         GGML_OP_GLU,
 
         GGML_OP_TARDITS_SCAN,
+        GGML_OP_CD_MUL,
 
         GGML_OP_COUNT,
     };
@@ -2666,6 +2667,15 @@ extern "C" {
             struct ggml_tensor  * gamma_r,
             struct ggml_tensor  * gamma_i,
             struct ggml_tensor  * state);
+
+    // Cayley-Dickson elementwise product: ne0 = n = 2^level real components per
+    // hypercomplex element (interleaved [re_0, im_0, re_1, im_1, ...]).
+    // a, b: [n, ...] -> same shape. level in 2..4 (level 1 is plain complex mul).
+    GGML_API struct ggml_tensor * ggml_cd_mul(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a,
+            struct ggml_tensor  * b,
+                        int       level);
 
     GGML_API struct ggml_tensor * ggml_rwkv_wkv7(
             struct ggml_context * ctx,

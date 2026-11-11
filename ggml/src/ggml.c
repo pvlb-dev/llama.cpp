@@ -1116,9 +1116,10 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
 
     "GLU",
     "TARDITS_SCAN",
+    "CD_MUL",
 };
 
-static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
+static_assert(GGML_OP_COUNT == 104, "GGML_OP_COUNT != 104");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1233,9 +1234,10 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
 
     "glu(x)",
     "tardits_scan(kv,q,g,s)",
+    "cd_mul(a,b)",
 };
 
-static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
+static_assert(GGML_OP_COUNT == 104, "GGML_OP_COUNT != 104");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -6116,6 +6118,26 @@ struct ggml_tensor * ggml_rwkv_wkv7(
     result->src[5] = b;
     result->src[6] = state;
 
+    return result;
+}
+
+// ggml_cd_mul
+
+struct ggml_tensor * ggml_cd_mul(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * a,
+        struct ggml_tensor  * b,
+                    int         level) {
+    GGML_ASSERT(ggml_are_same_shape(a, b));
+    GGML_ASSERT(a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32);
+    GGML_ASSERT(level >= 1 && level <= 4);
+    GGML_ASSERT(a->ne[0] == (1 << level));
+
+    struct ggml_tensor * result = ggml_dup_tensor(ctx, a);
+    result->op = GGML_OP_CD_MUL;
+    ggml_set_op_params_i32(result, 0, level);
+    result->src[0] = a;
+    result->src[1] = b;
     return result;
 }
 

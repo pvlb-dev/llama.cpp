@@ -234,6 +234,170 @@ def convert_hyper_or_rat(sink: TensorSink, sd, cfg, arch: str) -> None:
     drop_unused(sd, used, arch)
 
 
+
+# ---------------------------------------------------------------------------
+# hypercomplex (level >= 2) helpers
+#
+# Runtime layout of one hypercomplex channel: n = 2^level reals in interleaved
+# order [re_0, im_0, re_1, im_1, ...] - the order the Python model uses for
+# HyperLinear inputs and GyRoPE rotors. The checkpoint stores torch.complex64
+# with a trailing hyper_dim axis, which maps onto it directly.
+# ---------------------------------------------------------------------------
+
+def _cd_conj_py(a: np.ndarray) -> np.ndarray:
+    hd = a.shape[-1]
+    if hd == 1:
+        return np.conj(a)
+    h = hd // 2
+    return np.concatenate([_cd_conj_py(a[..., :h]), -a[..., h:]], axis=-1)
+
+
+def _cd_mul_py(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    hd = a.shape[-1]
+    if hd == 1:
+        return a * b
+    h = hd // 2
+    a1, a2 = a[..., :h], a[..., h:]
+    b1, b2 = b[..., :h], b[..., h:]
+    c1 = a1*b1 - _cd_conj_py(b2)*a2
+    c2 = b2*a1 + a2*_cd_conj_py(b1)
+    return np.concatenate([c1, c2], axis=-1)
+
+
+def cd_table(level: int) -> np.ndarray:
+    """T[p,q,r] with (a (x) b)_r = sum_pq T[p,q,r] a_p b_q, interleaved basis."""
+    hd = 2 ** (level - 1)
+    n = 2 * hd
+    T = np.zeros((n, n, n), dtype=np.float64)
+    for p in range(n):
+        ep = np.zeros(hd, dtype=np.complex128)
+        ep[p // 2] = 1.0 if p % 2 == 0 else 1j
+        for q in range(n):
+            eq = np.zeros(hd, dtype=np.complex128)
+            eq[q // 2] = 1.0 if q % 2 == 0 else 1j
+            prod = _cd_mul_py(ep, eq)
+            for k in range(hd):
+                T[p, q, 2*k    ] = prod[k].real
+                T[p, q, 2*k + 1] = prod[k].imag
+    return T
+
+
+def hc_interleaved(W: torch.Tensor) -> np.ndarray:
+    """complex [..., hd] -> real [..., n] in interleaved order."""
+    return np.stack([W.real.numpy(), W.imag.numpy()], axis=-1).reshape(*W.shape[:-1], 2*W.shape[-1])
+
+
+def spread_hyperlinear(W: torch.Tensor, b: torch.Tensor, level: int) -> tuple[np.ndarray, np.ndarray]:
+    """Real matrix for a level >= 2 HyperLinear, obtained by probing the reference module.
+
+    The module is real-linear in its input hypercomplex components, so feeding the
+    n basis vectors per input channel gives the exact matrix. Probing (rather than
+    re-deriving the CD sign table) guarantees the convention matches the trained
+    checkpoint - the module's multiplication order is not the textbook one.
+    W: [out, in, hd] complex, b: [out, hd] complex. Returns [out*n, in*n] and [out*n].
+    """
+    from tardits.modules.core import HyperLinear
+
+    hd = 2 ** (level - 1)
+    n = 2 * hd
+    out_f, in_f = W.shape[0], W.shape[1]
+
+    lin = HyperLinear(in_f, out_f, level=level, bias=True)
+    with torch.no_grad():
+        lin.weight.copy_(W)
+        lin.bias.copy_(b)
+    lin.eval()
+
+    cols = []
+    for i in range(in_f):
+        for q in range(n):
+            x = torch.zeros(1, 1, in_f, hd, dtype=torch.complex64)
+            x[0, 0, i, q // 2] = 1.0 if q % 2 == 0 else 1j
+            with torch.no_grad():
+                y = lin(x)
+            cols.append(hc_interleaved(y[0, 0]).reshape(-1))
+    M = np.stack(cols, axis=1)                                   # [out*n, in*n]
+
+    with torch.no_grad():
+        y0 = lin(torch.zeros(1, 1, in_f, hd, dtype=torch.complex64))
+    bias = hc_interleaved(y0[0, 0]).reshape(-1).astype(np.float32)
+    return M.astype(np.float32), bias
+
+
+def permute_lm_head_hc(W: torch.Tensor, level: int) -> np.ndarray:
+    """lm_head real [V, C*n] from the Python plane-major per-channel order to interleaved."""
+    n = 2 ** level
+    hd = n // 2
+    C = W.shape[1] // n
+    # python flatten order per channel: [re_0..re_{hd-1}, im_0..im_{hd-1}]
+    # python order per channel: [re_0..re_{hd-1}, im_0..im_{hd-1}]
+    # interleaved p: even = real comp p/2, odd = imag comp (p-1)/2
+    def jmap(p: int) -> int:
+        return p // 2 if p % 2 == 0 else hd + (p - 1) // 2
+    cols = []
+    for c in range(C):
+        for p in range(n):
+            cols.append(c*n + jmap(p))
+    Wn = W.numpy()[:, cols]
+    return Wn.astype(np.float32)
+
+
+def convert_hyper_hc(sink: TensorSink, sd, cfg, arch: str) -> None:
+    """HyperFormer at level >= 2: single real tensors, all linears pre-spread."""
+    level = int(cfg.level)
+    C, H, L, V = int(cfg.n_embd), int(cfg.n_head), int(cfg.n_layer), int(cfg.vocab_size)
+    hs = C // H
+    hd = 2 ** (level - 1)
+    n = 2 ** level
+    used: set[str] = set()
+
+    def take(key: str) -> torch.Tensor:
+        if key not in sd:
+            raise SystemExit(f"missing tensor {key}")
+        used.add(key)
+        return sd[key]
+
+    # embedding [V, C, hd] complex -> real [V, C*n] interleaved
+    emb = take("token_embedding.weight")
+    if tuple(emb.shape) != (V, C, hd):
+        raise SystemExit(f"token_embedding.weight: shape {tuple(emb.shape)} != {(V, C, hd)}")
+    sink.add("token_embd.weight", hc_interleaved(emb).reshape(V, C*n))
+
+    for i in range(L):
+        for ck_suffix, gguf_name in (("q_proj", "attn_q"), ("k_proj", "attn_k"),
+                                     ("v_proj", "attn_v"), ("out_proj", "attn_output")):
+            W = take(f"blocks.{i}.sa.{ck_suffix}.weight")
+            b = take(f"blocks.{i}.sa.{ck_suffix}.bias")
+            M, bi = spread_hyperlinear(W, b, level)
+            sink.add(f"blk.{i}.{gguf_name}.weight", M)
+            sink.add(f"blk.{i}.{gguf_name}.bias", bi)
+
+        for ck_suffix, gguf_name in (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down")):
+            W = take(f"blocks.{i}.sail.{ck_suffix}.weight")
+            b = take(f"blocks.{i}.sail.{ck_suffix}.bias")
+            M, bi = spread_hyperlinear(W, b, level)
+            sink.add(f"blk.{i}.{gguf_name}.weight", M)
+            sink.add(f"blk.{i}.{gguf_name}.bias", bi)
+
+        for ck_suffix, gguf_name in (("ln1", "attn_norm"), ("ln2", "ffn_norm")):
+            sink.add(f"blk.{i}.{gguf_name}.weight", take(f"blocks.{i}.{ck_suffix}.weight").reshape(C).numpy())
+
+        theta = take(f"blocks.{i}.sa.rope.theta")
+        sink.add(f"blk.{i}.rope_theta.weight", theta.numpy())
+        axis = take(f"blocks.{i}.sa.rope.axis_params")            # [H, hs, n-1]
+        if tuple(axis.shape) != (H, hs, n - 1):
+            raise SystemExit(f"rope.axis_params[{i}]: shape {tuple(axis.shape)} != {(H, hs, n-1)}")
+        u = axis / axis.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+        sink.add(f"blk.{i}.rope_axis.weight", u.numpy())
+
+    sink.add("output_norm.weight", take("ln_f.weight").reshape(C).numpy())
+    lm = take("lm_head.lin.weight")
+    if tuple(lm.shape) != (V, C*n):
+        raise SystemExit(f"lm_head.lin.weight: shape {tuple(lm.shape)} != {(V, C*n)}")
+    sink.add("output.weight", permute_lm_head_hc(lm, level))
+
+    drop_unused(sd, used, arch)
+
 def convert_real(sink: TensorSink, sd, cfg, arch: str) -> None:
     C, L, V = int(cfg.n_embd), int(cfg.n_layer), int(cfg.vocab_size)
     hs = C // int(cfg.n_head)
@@ -338,6 +502,8 @@ def main(argv: list[str] | None = None) -> None:
     sink = TensorSink()
     if arch == "real":
         convert_real(sink, sd, cfg, arch)
+    elif arch == "hyper" and int(cfg.level) >= 2:
+        convert_hyper_hc(sink, sd, cfg, arch)
     else:
         convert_hyper_or_rat(sink, sd, cfg, arch)
 

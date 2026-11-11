@@ -5,6 +5,18 @@
 #include <cmath>
 #include <utility>
 
+// minimal token-id graph input for the level >= 2 path (embeddings are n*C wide,
+// so the generic build_inp_embd cannot be used)
+struct llm_graph_input_tt_tokens : public llm_graph_input_i {
+    ggml_tensor * tokens = nullptr;
+
+    void set_input(const llama_ubatch * ubatch) override {
+        GGML_ASSERT(ubatch->token);
+        ggml_backend_tensor_set(tokens, ubatch->token, 0,
+                (size_t) ggml_nelements(tokens)*sizeof(llama_token));
+    }
+};
+
 //
 // TARDITS - complex/hypercomplex language models (ml-lab/tardits)
 //
@@ -28,11 +40,13 @@ void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {
     level     = (int32_t) level_;
     hyper_dim = (int32_t) hyper_dim_;
 
-    GGML_ASSERT(level == 1 && "tardits: only level 1 is implemented so far");
+    GGML_ASSERT(level >= 1 && level <= 4);
     GGML_ASSERT(arch_family == "rat" || arch_family == "hyper");
-    GGML_ASSERT(hyper_dim == 1);
+    GGML_ASSERT(hyper_dim == (1 << (level - 1)));
+    GGML_ASSERT(arch_family == "hyper" || level == 1); // RAT levels 2-4 are M4b
 
     const uint32_t hs = hparams.n_embd / hparams.n_head();
+    const uint32_t n  = 1u << level;
 
     // per-layer memory selection (bulk-filled before this hook from llm_arch_is_hybrid)
     const uint32_t is_recr = arch_family == "rat" ? 1 : 0;
@@ -41,10 +55,10 @@ void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {
     }
 
     if (arch_family == "hyper") {
-        // attention runs over the flattened complex planes: 2*hs real channels per head
-        hparams.n_embd_head_k_full = 2 * hs;
-        hparams.n_embd_head_v_full = 2 * hs;
-        hparams.n_rot_full         = 2 * hs;
+        // attention runs over the flattened hypercomplex channels: n*hs reals per head
+        hparams.n_embd_head_k_full = n * hs;
+        hparams.n_embd_head_v_full = n * hs;
+        hparams.n_rot_full         = n * hs;
     }
 
     // recurrent-state size, derived by n_embd_s() from the existing SSM fields:
@@ -57,7 +71,44 @@ void llama_model_tardits::load_arch_tensors(llama_model_loader & ml) {
     LLAMA_LOAD_LOCALS;
 
     const int64_t hs = n_embd / n_head;
+    const int64_t n  = 1ll << level;
     const bool is_rat = arch_family == "rat";
+    const bool hc     = !is_rat && level >= 2;
+
+    if (hc) {
+        // level >= 2: single real tensors, hypercomplex components interleaved per channel,
+        // every hypercomplex linear pre-spread into a real matrix at conversion time
+        tok_embd    = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n*n_embd, n_vocab}, 0);
+        output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), {n_embd}, 0);
+        output      = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), {n*n_embd, n_vocab}, 0);
+
+        layers_tt.resize(n_layer);
+        for (int i = 0; i < n_layer; ++i) {
+            auto & L = layers_tt[i];
+            L.attn_norm = create_tensor(tn(LLM_TENSOR_ATTN_NORM, "weight", i), {n_embd}, 0);
+            L.ffn_norm  = create_tensor(tn(LLM_TENSOR_FFN_NORM,  "weight", i), {n_embd}, 0);
+
+            struct refs_t { llm_tensor t; ggml_tensor ** w; ggml_tensor ** b; };
+            const refs_t refs[] = {
+                { LLM_TENSOR_ATTN_Q,   &L.q_w_re,    &L.q_b_re    },
+                { LLM_TENSOR_ATTN_K,   &L.k_w_re,    &L.k_b_re    },
+                { LLM_TENSOR_ATTN_V,   &L.v_w_re,    &L.v_b_re    },
+                { LLM_TENSOR_ATTN_OUT, &L.o_w_re,    &L.o_b_re    },
+                { LLM_TENSOR_FFN_GATE, &L.gate_w_re, &L.gate_b_re },
+                { LLM_TENSOR_FFN_UP,   &L.up_w_re,   &L.up_b_re   },
+                { LLM_TENSOR_FFN_DOWN, &L.down_w_re, &L.down_b_re },
+            };
+            for (const auto & r : refs) {
+                *r.w = create_tensor(tn(r.t, "weight", i), {n*n_embd, n*n_embd}, 0);
+                *r.b = create_tensor(tn(r.t, "bias",   i), {n*n_embd}, 0);
+            }
+
+            L.rope_theta = create_tensor(tn(LLM_TENSOR_ROPE_THETA, "weight", i), {hs, n_head}, 0);
+            L.rope_axis  = create_tensor(tn(LLM_TENSOR_ROPE_AXIS,  "weight", i), {n - 1, hs, n_head}, 0);
+        }
+        (void) ml;
+        return;
+    }
 
     tok_embd    = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight.real"), {n_embd, n_vocab}, 0);
     tok_embd_im = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight.imag"), {n_embd, n_vocab}, 0);
@@ -151,6 +202,111 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
     }
 
     const int32_t n_embd_s = (int32_t) hparams.n_embd_s();
+
+    const int level = (int) m.level;
+    const bool hc   = !is_rat && level >= 2;
+
+    if (hc) {
+        // ---- HyperFormer level >= 2: one real tensor per activation ------------
+        // layout: n hypercomplex components interleaved per channel
+        const int64_t n  = 1ll << level;
+        const int64_t hd = n / 2;
+        const int64_t F  = C * n;                                   // flattened channel size
+        (void) hd;
+
+        llm_graph_input_attn_kv * inp_attn = build_attn_inp_kv();
+        auto inp_out_ids = build_inp_out_ids();
+        ggml_tensor * inp_pos = build_inp_pos();
+
+        auto inp_tok = std::make_unique<llm_graph_input_tt_tokens>();
+        inp_tok->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tok);
+        ggml_set_input(inp_tok->tokens);
+        ggml_tensor * tok_ids = inp_tok->tokens;
+        res->add_input(std::move(inp_tok));
+
+        ggml_tensor * x_flat = ggml_get_rows(ctx0, m.tok_embd, tok_ids);   // {F, T}
+
+        auto lin = [&](ggml_tensor * w, ggml_tensor * b, ggml_tensor * inp) -> ggml_tensor * {
+            return ggml_add(ctx0, ggml_mul_mat(ctx0, w, inp), b);
+        };
+
+        // HyperRMSNorm on the flattened n*C reals: weight repeated n times, /sqrt(2), eps 5e-7
+        auto hnorm_hc = [&](ggml_tensor * flat, ggml_tensor * w) -> ggml_tensor * {
+            ggml_tensor * shp = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, n, C, 1);
+            ggml_tensor * we  = ggml_repeat(ctx0, ggml_reshape_3d(ctx0, w, 1, C, 1), shp);
+            we = ggml_reshape_2d(ctx0, we, F, 1);
+            we = ggml_scale(ctx0, we, 1.0f/std::sqrt(2.0f));
+            ggml_tensor * y = ggml_rms_norm(ctx0, flat, 5e-7f);
+            return ggml_mul(ctx0, y, we);
+        };
+
+        // GyRoPE rotor in interleaved order: [cos(phi), sin(phi)*u_0, ...]
+        auto gyrope = [&](ggml_tensor * flat, const llama_model_tardits::layer & L) -> ggml_tensor * {
+            ggml_tensor * pos = ggml_cast(ctx0, inp_pos, GGML_TYPE_F32);
+            pos = ggml_reshape_3d(ctx0, pos, 1, 1, n_tok);
+
+            ggml_tensor * th3 = ggml_reshape_3d(ctx0, L.rope_theta, hs, H, 1);
+            ggml_tensor * shp2 = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, hs, H, n_tok);
+            ggml_tensor * phi = ggml_mul(ctx0,
+                    ggml_repeat(ctx0, th3, shp2),
+                    ggml_repeat(ctx0, pos, shp2));                    // {hs,H,T}
+            ggml_tensor * c = ggml_cos(ctx0, phi);
+            ggml_tensor * s = ggml_sin(ctx0, phi);
+
+            // imag components: sin(phi) * u (u has n-1 entries)
+            ggml_tensor * shp3 = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, n - 1, hs, H, n_tok);
+            ggml_tensor * si   = ggml_repeat(ctx0, ggml_reshape_4d(ctx0, s, 1, hs, H, n_tok), shp3);
+            ggml_tensor * u    = ggml_reshape_4d(ctx0, L.rope_axis, n - 1, hs, H, 1);
+            ggml_tensor * sinus = ggml_mul(ctx0, si, u);               // {n-1,hs,H,T}
+
+            ggml_tensor * rotor = ggml_concat(ctx0,
+                    ggml_reshape_4d(ctx0, c, 1, hs, H, n_tok), sinus, 0);   // {n,hs,H,T}
+            rotor = ggml_reshape_3d(ctx0, rotor, n, C, n_tok);
+
+            ggml_tensor * q3 = ggml_reshape_3d(ctx0, flat, n, C, n_tok);
+            return ggml_cd_mul(ctx0, q3, rotor, level);                // {n,C,T}
+        };
+
+        for (int il = 0; il < n_layer; ++il) {
+            const auto & L = m.layers_tt[il];
+
+            ggml_tensor * q = lin(L.q_w_re, L.q_b_re, x_flat);
+            ggml_tensor * k = lin(L.k_w_re, L.k_b_re, x_flat);
+            ggml_tensor * v = lin(L.v_w_re, L.v_b_re, x_flat);
+
+            ggml_tensor * qg = gyrope(q, L);                           // {n,C,T}
+            ggml_tensor * kg = gyrope(k, L);
+
+            // attention over n*hs real channels per head
+            ggml_tensor * qf = ggml_reshape_3d(ctx0, qg, n*hs, H, n_tok);
+            ggml_tensor * kf = ggml_reshape_3d(ctx0, kg, n*hs, H, n_tok);
+            ggml_tensor * vf = ggml_reshape_3d(ctx0, v,  n*hs, H, n_tok);
+
+            ggml_tensor * attn = build_attn(inp_attn, nullptr, nullptr, nullptr,
+                    qf, kf, vf, nullptr, nullptr, nullptr, 1.0f/std::sqrt(float(n*hs)), il); // {F,T}
+            ggml_tensor * o = lin(L.o_w_re, L.o_b_re, attn);
+            ggml_tensor * o_n = hnorm_hc(o, L.attn_norm);
+            x_flat = ggml_add(ctx0, x_flat, o_n);
+
+            // SAIL: w3(cd_mul(w1(x), w2(x)))
+            ggml_tensor * a = ggml_reshape_3d(ctx0, lin(L.gate_w_re, L.gate_b_re, x_flat), n, C, n_tok);
+            ggml_tensor * b = ggml_reshape_3d(ctx0, lin(L.up_w_re,   L.up_b_re,   x_flat), n, C, n_tok);
+            ggml_tensor * p = ggml_cd_mul(ctx0, a, b, level);           // {n,C,T}
+            ggml_tensor * f = lin(L.down_w_re, L.down_b_re, ggml_reshape_2d(ctx0, p, F, n_tok));
+            ggml_tensor * f_n = hnorm_hc(f, L.ffn_norm);
+            x_flat = ggml_add(ctx0, x_flat, f_n);
+        }
+
+        ggml_tensor * x_n = hnorm_hc(x_flat, m.output_norm);
+        ggml_tensor * logits = ggml_mul_mat(ctx0, m.output, x_n);      // {V,T}
+        if (inp_out_ids) {
+            logits = ggml_get_rows(ctx0, logits, inp_out_ids);
+        }
+        cb(logits, "result_output", -1);
+        res->t_logits = logits;
+        res->t_embd   = logits;
+        return;
+    }
 
     using plane = std::pair<ggml_tensor *, ggml_tensor *>;
 
