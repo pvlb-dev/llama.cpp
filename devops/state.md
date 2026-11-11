@@ -32,8 +32,10 @@ Research tree (read-only): [`lina.md`](lina.md).
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
 [#2](https://git.pvlb.dev/ml-lab/llama.cpp/issues/2) (M1 converter, closed),
-[#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 RAT runtime, open),
-[#4](https://git.pvlb.dev/ml-lab/llama.cpp/issues/4) (M3 hyper runtime, open).
+[#3](https://git.pvlb.dev/ml-lab/llama.cpp/issues/3) (M2 RAT runtime, closed),
+[#4](https://git.pvlb.dev/ml-lab/llama.cpp/issues/4) (M3 hyper runtime, closed),
+[#5](https://git.pvlb.dev/ml-lab/llama.cpp/issues/5) (M3 risks note, closed),
+[#6](https://git.pvlb.dev/ml-lab/llama.cpp/issues/6) (M4 levels 2-4, open).
 
 ## Roadmap
 
@@ -74,9 +76,8 @@ behind WhaleDroid's provider; quant policy measured, not assumed ([`android.md`]
 
 ## Open questions (Master)
 
-1. **Runtime order:** RAT level 1 first (recommended: flagship, checkpoints exist, no
-   attention/rope machinery, recurrent support already in the tree) or HyperFormer first (more
-   standard transformer shape, exercises GyRoPE/SAIL early)?
+1. ~~Runtime order~~ resolved: both level-1 families run (M2/M3); M4 starts with the `cd_mul`
+   op on standalone fixtures, then RAT level 2, then hyper levels 3-4 (#6).
 2. **Tokenizer:** char-level ASCII-96 is fine for the demo. The real deployment direction is
    Master's `hijack` pipeline (`~/Projects/Deeps/hijack`): borrow the teacher's tokenizer +
    embedding + LM head and replace only the transformer core with RAT; if that validates, it

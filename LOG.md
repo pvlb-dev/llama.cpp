@@ -97,7 +97,7 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   - `llama-tokenize` round-trips the char vocab; `test-llama-archs` skips `tardits`.
 - **Rollback:** revert this commit; `models/` GGUFs are gitignored.
 
-## 2026-11-11T20:55Z - M3: HyperFormer runs in llama.cpp (`tardits-hyper`)
+## 2026-11-11T19:05Z - M3: HyperFormer runs in llama.cpp (`tardits-hyper`)
 
 - **Changed:**
   - second arch string `tardits-hyper` (attention family) next to `tardits` (recurrent/RAT);

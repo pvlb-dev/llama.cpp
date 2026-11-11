@@ -122,11 +122,9 @@ model truth.
   `ne = {in, out}`). Most porting bugs are strides/shapes/dtypes, not math.
 - **Char-level tokenizer.** Vocab is built at training time (96 ASCII chars for FineWeb, 65
   for Shakespeare), no BOS/EOS/UNK. The vocab file is separate from the checkpoint.
-- **Fork merge surface.** Our root `AGENTS.md` replaces upstream's; upstream's guide is
-  vendored. Resolve merges by keeping ours and refreshing the vendored copy
-  ([`devops/upstream.md`](devops/upstream.md)).
-- **GGUF is a contract.** Files we publish must stay readable by stock `gguf-dump`; keep our
-  converter additions out of upstream files.
+- **Fork merge surface.** Our root `AGENTS.md` replaces upstream's; keep ours on merge and
+  refresh the vendored copy ([`devops/upstream.md`](devops/upstream.md)).
+- **GGUF is a contract.** Published files must stay readable by stock `gguf-dump`.
 
 ## Session protocol
 
