@@ -606,6 +606,8 @@ extern "C" {
 
         GGML_OP_GLU,
 
+        GGML_OP_TARDITS_SCAN,
+
         GGML_OP_COUNT,
     };
 
@@ -2646,6 +2648,24 @@ extern "C" {
             struct ggml_tensor  * g,
             struct ggml_tensor  * state,
             float scale);
+
+    // TARDITS/RAT fast-weight scan: S_t = S_{t-1} (x) gamma + v_t (x) conj(k_t),
+    // out_t = S_t (x) q_t. Inputs are the split real/imag planes of a level-1
+    // complex model (see llama.cpp src/models/tardits.cpp).
+    //   kv_r/kv_i: [hs, hs, H, T] (k, v, head, token)
+    //   q_r/q_i:   [hs, H, T]     (k, head, token)
+    //   gamma:     [hs, hs, H]    (k, v, head)
+    //   state:     [2*H*hs*hs, n_seqs] (n_seqs == 1 for now)
+    // result: [C, 2*T + 2*hs] = out_r | out_i | new_state, C = hs*H
+    GGML_API struct ggml_tensor * ggml_tardits_scan(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * kv_r,
+            struct ggml_tensor  * kv_i,
+            struct ggml_tensor  * q_r,
+            struct ggml_tensor  * q_i,
+            struct ggml_tensor  * gamma_r,
+            struct ggml_tensor  * gamma_i,
+            struct ggml_tensor  * state);
 
     GGML_API struct ggml_tensor * ggml_rwkv_wkv7(
             struct ggml_context * ctx,

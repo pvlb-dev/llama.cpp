@@ -176,3 +176,27 @@ Everything else should be new files. Review `git diff upstream/master --stat` be
 - Numeric layout that did work: split planes, flattened weights `[in,out]`, `HyperRMSNorm` as
   stock `rms_norm` on the concatenated 2C reals with `weight/sqrt(2)`, eps `5e-7`, plane-major
   row order for `output.weight`.
+
+## M2b status (2026-11-11) - recurrent RAT is running
+
+- `llm_arch_is_recurrent()` -> true for `LLM_ARCH_TARDITS`; state size is derived by
+  `n_embd_s()` from `ssm_d_inner = n_head`, `ssm_d_state = 2*hs*hs*hd`, so no
+  `llama-hparams.*` patch. No save support (`llama_arch_supports_save()` -> false).
+- The recurrence is **one fused op**, `ggml_tardits_scan` (CPU f32, ggml-cpu), not a graph
+  unroll: a per-token graph hit the `8*n_tensors` node budget on prefill. The op takes the
+  batched `kv`/`q` planes, `gamma` and the read state, and returns `out_r | out_i | new_state`
+  in one tensor (the RWKV WKV7 pattern). Touched: `ggml/include/ggml.h`, `ggml/src/ggml.c`,
+  `ggml/src/ggml-cpu/{ops.h,ops.cpp,ggml-cpu.c}`.
+- State row layout: `p*(hs*hs) + v*hs + k` (real heads first, then imag), matching the GGUF
+  `attn_gamma` planes without a transpose. `n_embd_s = 2*H*hs*hs` (8192 f32 for 512x64).
+- Verified: token-52 single-step 3.8e-6; 44-token prefill 3.3e-6 for one ubatch and for
+  `n_ubatch=16`; greedy-8 `[0, 52, 72, 69, 0, 83, 84, 65]` identical across 8 separate
+  `llama_decode` calls (state write/read works); `llama-completion -p "The quick brown fox"`
+  generates text. `llama-tokenize` round-trips the char vocab.
+- Harnesses: `tardits2gguf/tools/tardits_parity.cpp` (one token),
+  `tardits2gguf/tools/tardits_prefill.cpp` (prefill + greedy, `n_ubatch` argument).
+- Remaining limits: single sequence (`n_seqs == 1` assert), no `test-backend-ops` entry for the
+  new op, GPU backends fall back to CPU (fine for v1). For M3 the arch flips from
+  `llm_arch_is_recurrent` to `llm_arch_is_hybrid` with per-layer `is_recr_impl` (HyperFormer
+  layers are attention, RAT layers recurrent) - the bulk fill happens before
+  `load_arch_hparams`, so `tardits.cpp` can override it after the fact.

@@ -73,3 +73,26 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - **Known gaps:** graph asserts `n_tokens == 1` (prefill/M2b), recurrent memory not wired,
   `test-llama-archs` has no case for the arch.
 - **Rollback:** revert this commit (C++ files + docs); `models/` GGUFs are gitignored.
+
+## 2026-11-11T19:15Z - M2b: recurrent state + fused scan op; RAT runs in llama.cpp
+
+- **Changed:**
+  - `llm_arch_is_recurrent()` -> true, `llama_arch_supports_save()` -> false,
+    `tests/test-llama-archs.cpp` excludes the arch; state size derived from the SSM hparams
+    fields (no `llama-hparams.*` patch).
+  - new fused op `ggml_tardits_scan` (CPU f32) in `ggml/include/ggml.h`, `ggml/src/ggml.c`,
+    `ggml/src/ggml-cpu/{ops.h,ops.cpp,ggml-cpu.c}`: `S = S (x) gamma + v (x) conj(k)`,
+    `out = S (x) q` over the token block, returning out planes + new state.
+  - `src/models/tardits.cpp`: batched projections/SAIL/norms over the ubatch, state read via
+    `build_rs`, one scan op per layer, state written back with `ggml_cpy`.
+  - `tardits2gguf/tools/tardits_prefill.cpp` (prefill + greedy parity), fixed the greedy chain
+    in `goldens.py`, refreshed goldens.
+- **Verified:**
+  - token 52: `max_abs_diff=3.815e-06` (argmax 72 both);
+  - 44-token prefill: `max_abs_diff=3.338e-06` for `n_ubatch=44` and `n_ubatch=16`;
+  - greedy 8 `[0, 52, 72, 69, 0, 83, 84, 65]` identical to PyTorch across 8 separate
+    `llama_decode` calls;
+  - `llama-completion -m models/tardits/rat45m.gguf -p "The quick brown fox" -n 16` ->
+    `"The quick brown fox is the same thi"`;
+  - `llama-tokenize` round-trips the char vocab; `test-llama-archs` skips `tardits`.
+- **Rollback:** revert this commit; `models/` GGUFs are gitignored.

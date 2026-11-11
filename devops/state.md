@@ -25,8 +25,8 @@ Research tree (read-only): [`lina.md`](lina.md).
 | Stock build | done earlier: CPU-only 13m13s, `llama-cli 0.9.0-dev` (commit `956591f45`) |
 | GGUF converter | **working** - `tardits2gguf/`; RAT 44M (388 tensors, 177.7 MB) and hyper 11M (292, 44.8 MB) convert with exact round-trip; stock `llama-gguf` reads them, stock `llama-cli` rejects `unknown model architecture: 'tardits'` (expected until M2) |
 | Goldens | **done** - `tardits2gguf/goldens/rat45m.*` and `hyper11m.*` (RAT: `step` path; scan-vs-step abs drift 5.07e-3 at T=44) |
-| `tardits` arch in C++ | **M2a done**: arch registered, RAT GGUF loads, single-token zero-state logits match PyTorch `step` (max abs **3.8e-6**, argmax 72/72); `llama-cli` multi-token prefill still asserts (M2b) |
-| Parity harness | `tardits2gguf/tools/tardits_parity.cpp` + `goldens/rat45m_t0.f32` (single token) and `goldens/rat45m.*` (44-token step reference) |
+| `tardits` arch in C++ | **M2 done**: arch registered, recurrent state wired via `llama_memory_recurrent`, fused `ggml_tardits_scan` op; 44-token prefill parity **3.3e-6**, greedy-8 chain identical, `llama-completion` generates text. Limits: n_seqs=1, no `test-backend-ops` case yet |
+| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `goldens/rat45m_t0.f32` (single token), `goldens/rat45m_last.f32` (44-token prefill) and `goldens/rat45m.*` (step reference + greedy) |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
@@ -45,13 +45,14 @@ test in llama.cpp once the arch loads (M2), and levels 2-4 conversion once `cd_m
   golden logits from the `step` path recorded next to the file
 - `real` only if a 1-hour smoke test of the plumbing is wanted
 
-**M2 - RAT level 1 runtime (C++).** **M2a done (`9edc028`+):** arch registered
-(`LLM_ARCH_TARDITS`, tensor-name maps, `src/models/tardits.cpp`), planes/norms/head load, and
-the zero-state single-token graph matches PyTorch to 3.8e-6. Remaining M2b: recurrent state via
-`llama-memory-recurrent` (recipe in [`research/m2-notes.md`](research/m2-notes.md)), the general
-`v (x) conj(k)` + decay + recall path (scaffolded under `TARDITS_USE_STATE`, layout not yet
-validated), T-token unrolled prefill, `llm_arch_is_recurrent()` + state sizing, and
-`test-llama-archs` support for the new arch.
+**M2 - RAT level 1 runtime (C++). DONE.** Arch registered, recurrent state via
+`llama_memory_recurrent` (`n_embd_s = 2*H*hs*hs` derived from the SSM fields), and the
+recurrence is one fused op `ggml_tardits_scan` (CPU f32) instead of a graph unroll - the
+unroll blew the graph node budget (`graph_max_nodes = 8*n_tensors`). Verified: 44-token prefill
+parity **3.3e-6** (single ubatch and `n_ubatch=16` split), greedy-8 identical to PyTorch
+`[0, 52, 72, 69, 0, 83, 84, 65]`, and stock `llama-completion` generates
+`"... is the same thi"` from `"The quick brown fox"`. Limits: `n_seqs == 1`, no
+`test-backend-ops` case for the op, no save support (by design). Next: M3 HyperFormer.
 
 **M3 - HyperFormer level 1 runtime.** Complex linears, GyRoPE, real-channel attention (+ KV
 cache, Python has none), SAIL, HyperRMSNorm; parity per level-1 config.

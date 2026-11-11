@@ -1,5 +1,7 @@
 #include "ops.h"
 
+#include <vector>
+
 #include "ggml-cpu.h"
 #include "ggml-impl.h"
 #include "binary-ops.h"
@@ -11696,6 +11698,99 @@ void ggml_compute_forward_top_k_mask(
                 keep(*(const int32_t *) (extra_row + j*extra->nb[0]));
             }
         }
+    }
+}
+
+// ggml_compute_forward_tardits_scan
+
+static void ggml_compute_forward_tardits_scan_f32(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    const ggml_tensor * kv_r = dst->src[0];
+    const ggml_tensor * kv_i = dst->src[1];
+    const ggml_tensor * q_r  = dst->src[2];
+    const ggml_tensor * q_i  = dst->src[3];
+    const ggml_tensor * g_r  = dst->src[4];
+    const ggml_tensor * g_i  = dst->src[5];
+    const ggml_tensor * st   = dst->src[6];
+
+    const int64_t hs = kv_r->ne[0];
+    const int64_t H  = kv_r->ne[2];
+    const int64_t T  = kv_r->ne[3];
+    const int64_t C  = hs*H;
+
+    const float * kvr = (const float *) kv_r->data;
+    const float * kvi = (const float *) kv_i->data;
+    const float * qr  = (const float *) q_r->data;
+    const float * qi  = (const float *) q_i->data;
+    const float * gr  = (const float *) g_r->data;
+    const float * gi  = (const float *) g_i->data;
+    const float * s   = (const float *) st->data;
+
+    float * out = (float *) dst->data;
+    float * out_r = out;
+    float * out_i = out + C*T;
+    float * out_s = out + 2*C*T;
+
+    const float scale = 1.0f / sqrtf(2.0f * (float) hs);
+
+    // parallel over heads: each head has its own state block and output columns
+    const int64_t h_start = (H * params->ith)     / params->nth;
+    const int64_t h_end   = (H * (params->ith+1)) / params->nth;
+
+    std::vector<float> sr(hs*hs);
+    std::vector<float> si(hs*hs);
+
+    for (int64_t h = h_start; h < h_end; ++h) {
+        const float * s_r = s + (h    )*hs*hs;
+        const float * s_i = s + (H + h)*hs*hs;
+
+        for (int64_t i = 0; i < hs*hs; ++i) {
+            sr[i] = s_r[i];
+            si[i] = s_i[i];
+        }
+
+        for (int64_t t = 0; t < T; ++t) {
+            for (int64_t v = 0; v < hs; ++v) {
+                float acc_r = 0.0f;
+                float acc_i = 0.0f;
+                for (int64_t k = 0; k < hs; ++k) {
+                    const int64_t i_s = v*hs + k;                                  // state: v*hs + k
+                    const int64_t i_g = k + hs*v + hs*hs*h;                        // gamma: k + hs*v + hs*hs*h
+                    const int64_t i_kv = k + hs*v + hs*hs*h + hs*hs*H*t;            // kv: k + hs*v + hs*hs*h + hs*hs*H*t
+                    const int64_t i_q = k + hs*h + hs*H*t;                         // q: k + hs*h + hs*H*t
+
+                    const float nr = sr[i_s]*gr[i_g] - si[i_s]*gi[i_g] + kvr[i_kv];
+                    const float ni = sr[i_s]*gi[i_g] + si[i_s]*gr[i_g] + kvi[i_kv];
+
+                    sr[i_s] = nr;
+                    si[i_s] = ni;
+
+                    acc_r += nr*qr[i_q] - ni*qi[i_q];
+                    acc_i += nr*qi[i_q] + ni*qr[i_q];
+                }
+                // out channel c = h*hs + v
+                out_r[h*hs + v + C*t] = acc_r*scale;
+                out_i[h*hs + v + C*t] = acc_i*scale;
+            }
+        }
+
+        // write the final state back (p-major layout: real heads first, then imag)
+        float * d_r = out_s + (h    )*hs*hs;
+        float * d_i = out_s + (H + h)*hs*hs;
+        for (int64_t i = 0; i < hs*hs; ++i) {
+            d_r[i] = sr[i];
+            d_i[i] = si[i];
+        }
+    }
+}
+
+void ggml_compute_forward_tardits_scan(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    switch (dst->type) {
+        case GGML_TYPE_F32: ggml_compute_forward_tardits_scan_f32(params, dst); break;
+        default: GGML_ABORT("fatal error");
     }
 }
 

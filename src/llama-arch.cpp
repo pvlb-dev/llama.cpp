@@ -1346,6 +1346,7 @@ bool llm_arch_is_recurrent(const llm_arch & arch) {
     switch (arch) {
         case LLM_ARCH_MAMBA:
         case LLM_ARCH_MAMBA2:
+        case LLM_ARCH_TARDITS:
         case LLM_ARCH_RWKV6:
         case LLM_ARCH_RWKV6QWEN2:
         case LLM_ARCH_RWKV7:
@@ -1494,6 +1495,7 @@ bool llama_arch_supports_save(llm_arch arch) {
         case LLM_ARCH_STEP35:
         case LLM_ARCH_CLEF: // the head tensors are not saved
         case LLM_ARCH_VLLM_DECISION2:
+        case LLM_ARCH_TARDITS: // the generic saver cannot write tardits.* metadata
             return false;
         default:
             return true;

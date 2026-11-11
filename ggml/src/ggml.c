@@ -1115,9 +1115,10 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "OPT_STEP_SGD",
 
     "GLU",
+    "TARDITS_SCAN",
 };
 
-static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
+static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1231,9 +1232,10 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "sgd(x)",
 
     "glu(x)",
+    "tardits_scan(kv,q,g,s)",
 };
 
-static_assert(GGML_OP_COUNT == 102, "GGML_OP_COUNT != 102");
+static_assert(GGML_OP_COUNT == 103, "GGML_OP_COUNT != 103");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -6112,6 +6114,55 @@ struct ggml_tensor * ggml_rwkv_wkv7(
     result->src[3] = v;
     result->src[4] = a;
     result->src[5] = b;
+    result->src[6] = state;
+
+    return result;
+}
+
+// ggml_tardits_scan
+
+struct ggml_tensor * ggml_tardits_scan(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * kv_r,
+        struct ggml_tensor  * kv_i,
+        struct ggml_tensor  * q_r,
+        struct ggml_tensor  * q_i,
+        struct ggml_tensor  * gamma_r,
+        struct ggml_tensor  * gamma_i,
+        struct ggml_tensor  * state) {
+    GGML_ASSERT(ggml_is_contiguous(kv_r));
+    GGML_ASSERT(ggml_is_contiguous(kv_i));
+    GGML_ASSERT(ggml_is_contiguous(q_r));
+    GGML_ASSERT(ggml_is_contiguous(q_i));
+    GGML_ASSERT(ggml_is_contiguous(gamma_r));
+    GGML_ASSERT(ggml_is_contiguous(gamma_i));
+    GGML_ASSERT(ggml_is_contiguous(state));
+
+    const int64_t hs = kv_r->ne[0];
+    const int64_t H  = kv_r->ne[2];
+    const int64_t T  = kv_r->ne[3];
+    const int64_t n_seqs = state->ne[1];
+
+    GGML_ASSERT(kv_i->ne[0] == hs && kv_i->ne[1] == hs && kv_i->ne[2] == H && kv_i->ne[3] == T);
+    GGML_ASSERT(q_r->ne[0] == hs && q_r->ne[1] == H && q_r->ne[2] == T);
+    GGML_ASSERT(q_i->ne[0] == hs && q_i->ne[1] == H && q_i->ne[2] == T);
+    GGML_ASSERT(gamma_r->ne[0] == hs && gamma_r->ne[1] == hs && gamma_r->ne[2] == H);
+    GGML_ASSERT(gamma_i->ne[0] == hs && gamma_i->ne[1] == hs && gamma_i->ne[2] == H);
+    GGML_ASSERT(n_seqs == 1); // v1: one sequence per call
+    GGML_ASSERT(ggml_nelements(state) == 2*H*hs*hs*n_seqs);
+
+    const int64_t C = hs*H;
+    // out_r | out_i | new_state (all row length C)
+    const int64_t ne[4] = { C, 2*T + 2*hs, 1, 1 };
+    struct ggml_tensor * result = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
+
+    result->op     = GGML_OP_TARDITS_SCAN;
+    result->src[0] = kv_r;
+    result->src[1] = kv_i;
+    result->src[2] = q_r;
+    result->src[3] = q_i;
+    result->src[4] = gamma_r;
+    result->src[5] = gamma_i;
     result->src[6] = state;
 
     return result;

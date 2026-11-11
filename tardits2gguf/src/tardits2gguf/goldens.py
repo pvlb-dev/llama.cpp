@@ -63,14 +63,15 @@ def rat_goldens(model: RAT, ids: torch.Tensor, n_greedy: int):
     drift_abs = float((scan_logits - step_logits).abs().max())
     drift_rel = drift_abs / float(step_logits.abs().max())
 
+    # greedy continuation: sample from the prefill logits, then feed the sampled token
     greedy = []
-    cur = ids[:, -1:]
-    pos = T - 1
+    lg = step_logits[0, -1]
+    pos = T
     for _ in range(n_greedy):
-        lg, states = model.step(cur, states, pos)
-        nxt = int(lg[0, -1].argmax())
+        nxt = int(lg.argmax())
         greedy.append(nxt)
-        cur = torch.tensor([[nxt]])
+        lg, states = model.step(torch.tensor([[nxt]]), states, pos)
+        lg = lg[0, -1]
         pos += 1
     return step_logits, np.array(greedy), {"scan_abs_drift": drift_abs, "scan_rel_drift": drift_rel}
 
@@ -122,6 +123,9 @@ def main(argv: list[str] | None = None) -> None:
         prompt_ids=ids[0].numpy().astype(np.int32),
         logits=logits[0].numpy().astype(np.float32),
         greedy=greedy.astype(np.int32),
+    )
+    np.asarray(logits[0, -1].numpy(), dtype=np.float32).tofile(
+        args.out.as_posix() + "_last.f32"
     )
     meta = {
         "arch": arch,

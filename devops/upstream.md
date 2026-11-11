@@ -54,8 +54,9 @@ New files (ours): `AGENTS.md`, `TARDITS.md`, `LOG.md`, `devops/**`,
 
 Modified upstream files (keep this list short): `src/llama-arch.h`, `src/llama-arch.cpp`,
 `src/models/models.h`, `src/llama-model.cpp`, `tests/test-llama-archs.cpp` (exclude the arch
-from the synthetic fixture), `tests/CMakeLists.txt`, `.gitignore`; from M3 on:
-`ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/ops.cpp` (+ dispatch table).
+from the synthetic fixture), `tests/CMakeLists.txt`, `.gitignore`, and (M2b, done)
+`ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/{ops.h,ops.cpp,ggml-cpu.c}` for
+the fused `ggml_tardits_scan` op.
 Not touched: `src/llama-model-saver.cpp` (save is disabled for `tardits` instead) and
 `src/llama-hparams.*` (state size is derived from the existing ssm fields).
 

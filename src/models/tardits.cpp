@@ -1,5 +1,7 @@
 #include "models.h"
 
+#include "llama-memory-recurrent.h"
+
 #include <cmath>
 #include <cstdlib>
 #include <utility>
@@ -8,8 +10,12 @@
 // TARDITS - complex/hypercomplex language models (ml-lab/tardits)
 //
 // The GGUF stores complex tensors as split real/imag f32 planes. `tardits.arch`
-// selects the family; this first implementation covers `rat` at level 1 (and the
-// loader for `hyper`), decoded one token at a time (M2a).
+// selects the family; this implementation covers `rat` at level 1 (recurrent
+// fast-weight attention with a learned complex decay).
+//
+// Runtime state: llama_memory_recurrent, one row per sequence per layer.
+// Layout inside a row: p*(hs*hs) + v*hs + k, where p < H is the real plane of
+// head p and p >= H the imag plane of head p-H (see devops/research/m2-notes.md).
 //
 // Reference: devops/runtime.md, devops/gguf-bridge.md
 //
@@ -23,11 +29,15 @@ void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {
     level     = (int32_t) level_;
     hyper_dim = (int32_t) hyper_dim_;
 
-    // standard keys (context_length, embedding_length, block_count, head_count) are
-    // already loaded by the base loader; this arch has no rope and no ffn hparams
     GGML_ASSERT(level == 1 && "tardits: only level 1 is implemented so far");
     GGML_ASSERT(arch_family == "rat" && "tardits: only the rat family is implemented so far");
     GGML_ASSERT(hyper_dim == 1);
+
+    // recurrent-state size, derived by n_embd_s() from the existing SSM fields:
+    // 2 * n_head * head_size^2 * hyper_dim f32 per sequence per layer
+    const uint32_t hs = hparams.n_embd / hparams.n_head();
+    hparams.ssm_d_inner = hparams.n_head();
+    hparams.ssm_d_state = 2 * hs * hs * (uint32_t) hyper_dim;
 }
 
 void llama_model_tardits::load_arch_tensors(llama_model_loader & ml) {
@@ -67,10 +77,10 @@ void llama_model_tardits::load_arch_tensors(llama_model_loader & ml) {
         };
 
         for (const auto & p : projs) {
-            *p.w_re  = create_tensor(tn(p.tensor, "weight.real", i), {n_embd, n_embd}, 0);
-            *p.w_im  = create_tensor(tn(p.tensor, "weight.imag", i), {n_embd, n_embd}, 0);
-            *p.b_re  = create_tensor(tn(p.tensor, "bias.real",   i), {n_embd}, 0);
-            *p.b_im  = create_tensor(tn(p.tensor, "bias.imag",   i), {n_embd}, 0);
+            *p.w_re = create_tensor(tn(p.tensor, "weight.real", i), {n_embd, n_embd}, 0);
+            *p.w_im = create_tensor(tn(p.tensor, "weight.imag", i), {n_embd, n_embd}, 0);
+            *p.b_re = create_tensor(tn(p.tensor, "bias.real",   i), {n_embd}, 0);
+            *p.b_im = create_tensor(tn(p.tensor, "bias.imag",   i), {n_embd}, 0);
         }
 
         if (arch_family == "rat") {
@@ -96,23 +106,30 @@ std::unique_ptr<llm_graph_context> llama_model_tardits::build_arch_graph(const l
 llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_context(params) {
     const auto & m = static_cast<const llama_model_tardits &>(model);
 
-    const int64_t n_embd_ = hparams.n_embd;
-    const int64_t n_head_ = hparams.n_head();
-    const int64_t hs      = n_embd_ / n_head_;
+    const int64_t C       = hparams.n_embd;
+    const int64_t H       = hparams.n_head();
+    const int64_t hs      = C / H;
     const int64_t n_vocab = m.output->ne[1];
-    const int64_t C       = n_embd_;
+    const int64_t n_tok   = n_tokens;
 
-    // M2a: one token at a time, zero initial state. The recurrent state lands in M2b.
-    GGML_ASSERT(n_tokens == 1 && "tardits: only single-token decode is implemented so far");
+    // single sequence for now: parity and llama-cli both run n_seq = 1
+    GGML_ASSERT(ubatch.n_seqs == 1 && "tardits: single-sequence decode only for now");
+    GGML_ASSERT(n_tok == (int64_t) ubatch.n_seq_tokens);
+
+    const auto * mctx_cur = static_cast<const llama_memory_recurrent_context *>(mctx);
+    GGML_ASSERT(mctx_cur != nullptr);
+
+    const int32_t n_embd_s = (int32_t) hparams.n_embd_s();
+    const int32_t head     = (int32_t) mctx_cur->get_head();
 
     using plane = std::pair<ggml_tensor *, ggml_tensor *>;
 
     // complex linear: y = W x + b, W = Wr + i Wi, x = xr + i xi
-    auto cmul_lin = [&](ggml_tensor * xr, ggml_tensor * xi,
+    auto cmul_lin = [&](const plane & x,
                         ggml_tensor * wr, ggml_tensor * wi,
                         ggml_tensor * br, ggml_tensor * bi) -> plane {
-        ggml_tensor * yr = ggml_sub(ctx0, ggml_mul_mat(ctx0, wr, xr), ggml_mul_mat(ctx0, wi, xi));
-        ggml_tensor * yi = ggml_add(ctx0, ggml_mul_mat(ctx0, wi, xr), ggml_mul_mat(ctx0, wr, xi));
+        ggml_tensor * yr = ggml_sub(ctx0, ggml_mul_mat(ctx0, wr, x.first),  ggml_mul_mat(ctx0, wi, x.second));
+        ggml_tensor * yi = ggml_add(ctx0, ggml_mul_mat(ctx0, wi, x.first),  ggml_mul_mat(ctx0, wr, x.second));
         if (br) {
             yr = ggml_add(ctx0, yr, br);
             yi = ggml_add(ctx0, yi, bi);
@@ -135,111 +152,75 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
         return { yr, yi };
     };
 
-    // complex (RAT) block: q/k/v -> v (x) conj(k) -> state decay -> recall -> out_proj
-    // state is zero for the first token, so out = (v (x) conj(k)) @ q
-    auto rat_block = [&](const plane & x, const llama_model_tardits::layer & L) -> plane {
-        const plane q = cmul_lin(x.first, x.second, L.q_w_re, L.q_w_im, L.q_b_re, L.q_b_im);
-        const plane k = cmul_lin(x.first, x.second, L.k_w_re, L.k_w_im, L.k_b_re, L.k_b_im);
-        const plane v = cmul_lin(x.first, x.second, L.v_w_re, L.v_w_im, L.v_b_re, L.v_b_im);
-
-        // kv = v (x) conj(k), per head: rank-1 outer product done as a
-        // reduction-length-1 matmul so the result is [k, v, H] directly
-        auto as_k = [&](ggml_tensor * t) { return ggml_reshape_3d(ctx0, t, 1, hs, n_head_); };
-        auto as_v = [&](ggml_tensor * t) { return ggml_reshape_3d(ctx0, t, 1, hs, n_head_); };
-
-        const ggml_tensor * k_r = as_k(k.first);
-        const ggml_tensor * k_i = as_k(k.second);
-        const ggml_tensor * v_r = as_v(v.first);
-        const ggml_tensor * v_i = as_v(v.second);
-
-        ggml_tensor * kv_r = ggml_add(ctx0,
-                ggml_mul_mat(ctx0, (ggml_tensor *) k_r, (ggml_tensor *) v_r),
-                ggml_mul_mat(ctx0, (ggml_tensor *) k_i, (ggml_tensor *) v_i));
-        ggml_tensor * kv_i = ggml_sub(ctx0,
-                ggml_mul_mat(ctx0, (ggml_tensor *) k_i, (ggml_tensor *) v_r),
-                ggml_mul_mat(ctx0, (ggml_tensor *) k_r, (ggml_tensor *) v_i));
-
-        ggml_tensor * o_r = nullptr;
-        ggml_tensor * o_i = nullptr;
-
-        // M2a: zero initial state, so recall collapses to
-        //   out = v * sum_k conj(k_k) q_k
-        // The general state path (outer product + decay + recall) is built under
-        // TARDITS_USE_STATE and lands in M2b.
-        if (!getenv("TARDITS_USE_STATE")) {
-            ggml_tensor * q_r = ggml_reshape_3d(ctx0, q.first,  hs, 1, n_head_);
-            ggml_tensor * q_i = ggml_reshape_3d(ctx0, q.second, hs, 1, n_head_);
-            ggml_tensor * kf_r = ggml_reshape_3d(ctx0, k.first,  hs, 1, n_head_);
-            ggml_tensor * kf_i = ggml_reshape_3d(ctx0, k.second, hs, 1, n_head_);
-            ggml_tensor * s_r = ggml_add(ctx0,
-                    ggml_mul_mat(ctx0, kf_r, q_r),
-                    ggml_mul_mat(ctx0, kf_i, q_i));
-            ggml_tensor * s_i = ggml_sub(ctx0,
-                    ggml_mul_mat(ctx0, kf_r, q_i),
-                    ggml_mul_mat(ctx0, kf_i, q_r));
-            ggml_tensor * v_r3 = ggml_reshape_3d(ctx0, v.first,  hs, 1, n_head_);
-            ggml_tensor * v_i3 = ggml_reshape_3d(ctx0, v.second, hs, 1, n_head_);
-            o_r = ggml_sub(ctx0,
-                    ggml_mul(ctx0, v_r3, s_r),
-                    ggml_mul(ctx0, v_i3, s_i));
-            o_i = ggml_add(ctx0,
-                    ggml_mul(ctx0, v_r3, s_i),
-                    ggml_mul(ctx0, v_i3, s_r));
-        } else {
-            // recall out[v] = sum_k S[k,v] * q[k]  (S == kv for the first token)
-            ggml_tensor * q3r = ggml_reshape_3d(ctx0, q.first,  hs, 1, n_head_);
-            ggml_tensor * q3i = ggml_reshape_3d(ctx0, q.second, hs, 1, n_head_);
-
-            o_r = ggml_sub(ctx0,
-                    ggml_mul_mat(ctx0, kv_r, q3r),
-                    ggml_mul_mat(ctx0, kv_i, q3i));
-            o_i = ggml_add(ctx0,
-                    ggml_mul_mat(ctx0, kv_r, q3i),
-                    ggml_mul_mat(ctx0, kv_i, q3r));
-        }
-
-        const float scale = 1.0f/std::sqrt(float(hs * 2)); // 1/sqrt(2^level * head_size)
-        o_r = ggml_scale(ctx0, ggml_reshape_2d(ctx0, o_r, C, 1), scale);
-        o_i = ggml_scale(ctx0, ggml_reshape_2d(ctx0, o_i, C, 1), scale);
-
-        return cmul_lin(o_r, o_i, L.o_w_re, L.o_w_im, L.o_b_re, L.o_b_im);
+    // embeddings for all tokens
+    plane x = {
+        build_inp_embd(m.tok_embd),
+        ggml_get_rows(ctx0, m.tok_embd_im, res->get_inp_tokens()),
     };
 
-    // SAIL: w3(cd_mul(w1(x), w2(x))) - the hypercomplex product is the nonlinearity
-    auto sail_block = [&](const plane & x, const llama_model_tardits::layer & L) -> plane {
-        const plane a = cmul_lin(x.first, x.second, L.gate_w_re, L.gate_w_im, L.gate_b_re, L.gate_b_im);
-        const plane b = cmul_lin(x.first, x.second, L.up_w_re,   L.up_w_im,   L.up_b_re,   L.up_b_im);
+    auto inp_out_ids = build_inp_out_ids();
+    llm_graph_input_rs * inp_rs = build_rs_inp();
 
-        ggml_tensor * p_r = ggml_sub(ctx0, ggml_mul(ctx0, a.first, b.first), ggml_mul(ctx0, a.second, b.second));
-        ggml_tensor * p_i = ggml_add(ctx0, ggml_mul(ctx0, a.first, b.second), ggml_mul(ctx0, a.second, b.first));
-
-        return cmul_lin(p_r, p_i, L.down_w_re, L.down_w_im, L.down_b_re, L.down_b_im);
-    };
-
-    // input embeddings: two planes
-    plane x = { build_inp_embd(m.tok_embd), nullptr };
-    x.second = ggml_get_rows(ctx0, m.tok_embd_im, res->get_inp_tokens());
-
-    const char * stage_env = getenv("TARDITS_STAGE");
-    const int  stage_max = stage_env ? atoi(stage_env) : (int) n_layer;
-    for (int il = 0; il < std::min<int>(n_layer, stage_max); ++il) {
+    for (int il = 0; il < n_layer; ++il) {
         const auto & L = m.layers_tt[il];
 
-        const bool skip_sail = getenv("TARDITS_SKIP_SAIL") != nullptr;
-        const bool skip_attn = getenv("TARDITS_SKIP_ATTN") != nullptr;
+        const plane q = cmul_lin(x, L.q_w_re, L.q_w_im, L.q_b_re, L.q_b_im);
+        const plane k = cmul_lin(x, L.k_w_re, L.k_w_im, L.k_b_re, L.k_b_im);
+        const plane v = cmul_lin(x, L.v_w_re, L.v_w_im, L.v_b_re, L.v_b_im);
+
+        // kv = v (x) conj(k) as a batched outer product (reduction length 1)
+        ggml_tensor * kA_r = ggml_reshape_4d(ctx0, k.first,  1, hs, H, n_tok);
+        ggml_tensor * kA_i = ggml_reshape_4d(ctx0, k.second, 1, hs, H, n_tok);
+        ggml_tensor * vB_r = ggml_reshape_4d(ctx0, v.first,  1, hs, H, n_tok);
+        ggml_tensor * vB_i = ggml_reshape_4d(ctx0, v.second, 1, hs, H, n_tok);
+
+        ggml_tensor * kv_r = ggml_add(ctx0,
+                ggml_mul_mat(ctx0, kA_r, vB_r), ggml_mul_mat(ctx0, kA_i, vB_i));   // {hs,hs,H,T}
+        ggml_tensor * kv_i = ggml_sub(ctx0,
+                ggml_mul_mat(ctx0, kA_r, vB_i), ggml_mul_mat(ctx0, kA_i, vB_r));
+
+        // state read (gather copy of the previous state for this layer)
+        ggml_tensor * s_l = mctx_cur->get_s_l(il);
+        ggml_tensor * st  = build_rs(inp_rs, s_l, n_embd_s, 1);                   // {n_embd_s, 1}
+
+        ggml_tensor * gr = ggml_reshape_3d(ctx0, L.gamma_re, hs, hs, H);
+        ggml_tensor * gi = ggml_reshape_3d(ctx0, L.gamma_im, hs, hs, H);
+
+        ggml_tensor * q3_r = ggml_reshape_3d(ctx0, q.first,  hs, H, n_tok);
+        ggml_tensor * q3_i = ggml_reshape_3d(ctx0, q.second, hs, H, n_tok);
+
+        // one fused op: recurrence + recall for the whole token block
+        ggml_tensor * scan = ggml_tardits_scan(ctx0, kv_r, kv_i, q3_r, q3_i, gr, gi, st);
+
+        ggml_tensor * o_r = ggml_view_2d(ctx0, scan, C, n_tok, scan->nb[1], 0);
+        ggml_tensor * o_i = ggml_view_2d(ctx0, scan, C, n_tok, scan->nb[1], (size_t) n_tok * C * ggml_element_size(scan));
+
+        // note: ggml_tardits_scan already applies 1/sqrt(2^level * head_size)
+
+        const plane o = cmul_lin({o_r, o_i}, L.o_w_re, L.o_w_im, L.o_b_re, L.o_b_im);
 
         // branch norm: x = x + norm(sublayer(x))
-        if (!skip_attn) {
-            const plane sa = rat_block(x, L);
-            const plane sa_n = hyper_rms_norm(sa, L.attn_norm);
-            x = { ggml_add(ctx0, x.first, sa_n.first), ggml_add(ctx0, x.second, sa_n.second) };
-        }
+        const plane o_n = hyper_rms_norm(o, L.attn_norm);
+        x = { ggml_add(ctx0, x.first, o_n.first), ggml_add(ctx0, x.second, o_n.second) };
 
-        if (!skip_sail) {
-            const plane ff = sail_block(x, L);
-            const plane ff_n = hyper_rms_norm(ff, L.ffn_norm);
-            x = { ggml_add(ctx0, x.first, ff_n.first), ggml_add(ctx0, x.second, ff_n.second) };
-        }
+        // SAIL: w3(cd_mul(w1(x), w2(x)))
+        const plane a = cmul_lin(x, L.gate_w_re, L.gate_w_im, L.gate_b_re, L.gate_b_im);
+        const plane b = cmul_lin(x, L.up_w_re,   L.up_w_im,   L.up_b_re,   L.up_b_im);
+
+        const plane p = {
+            ggml_sub(ctx0, ggml_mul(ctx0, a.first, b.first), ggml_mul(ctx0, a.second, b.second)),
+            ggml_add(ctx0, ggml_mul(ctx0, a.first, b.second), ggml_mul(ctx0, a.second, b.first)),
+        };
+
+        const plane f = cmul_lin(p, L.down_w_re, L.down_w_im, L.down_b_re, L.down_b_im);
+        const plane f_n = hyper_rms_norm(f, L.ffn_norm);
+        x = { ggml_add(ctx0, x.first, f_n.first), ggml_add(ctx0, x.second, f_n.second) };
+
+        // write the new state back (after the old state has been consumed)
+        ggml_tensor * s_new = ggml_view_1d(ctx0, scan, n_embd_s,
+                2 * (size_t) n_tok * C * ggml_element_size(scan));
+        ggml_tensor * dst = ggml_view_2d(ctx0, s_l, n_embd_s, 1, s_l->nb[1], (size_t) head * s_l->nb[1]);
+        ggml_build_forward_expand(gf, ggml_cpy(ctx0, s_new, dst));
     }
 
     const plane x_n = hyper_rms_norm(x, m.output_norm);
@@ -253,7 +234,12 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
             ggml_mul_mat(ctx0, w_re, x_n.first),
             ggml_mul_mat(ctx0, w_im, x_n.second));
 
+    if (inp_out_ids) {
+        logits = ggml_get_rows(ctx0, logits, inp_out_ids);
+    }
+
     cb(logits, "result_output", -1);
+
     res->t_logits = logits;
-    res->t_embd   = x_n.first;
+    res->t_embd   = logits;
 }

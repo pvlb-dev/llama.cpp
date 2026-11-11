@@ -19,9 +19,9 @@ decode. The port targets the two models that matter: **HyperFormer** (`hyper`) a
 
 ## Status
 
-**M1: GGUF export** is done. **M2 is in progress:** the `tardits` arch loads our RAT GGUF and
-its first-token logits match PyTorch to 3.8e-6. Next: recurrent state + prefill (M2b), then
-HyperFormer (M3).
+**M1: GGUF export** is done. **M2: RAT runs in llama.cpp.** The arch loads our GGUF, keeps its
+recurrent state, matches PyTorch to ~3e-6 on a 44-token prefill, and stock `llama-completion`
+generates text from it. Next: HyperFormer (M3), then levels 2-4 and Android.
 
 | Family | `arch` | Plan |
 |---|---|---|
