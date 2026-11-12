@@ -166,3 +166,17 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   `hyper11m.gguf` regenerate byte-identically (sha256); `check_parity.sh` 16/16 PASS.
 - **Why:** the trained hypercomplex checkpoint uses the SmolLM2 tokenizer (real words instead of
   characters), so the GGUF must carry a real BPE tokenizer for `llama-completion` to speak.
+
+## 2026-11-12T20:50Z - M4d: Colab training pipeline, quaternion run started
+
+- **Changed:** `tardits2gguf/colab/{prepare_tokens,train_hyper,run_remote}.py` (FineWeb ->
+  SmolLM2 tokens -> HyperFormer training with Drive checkpoints + periodic greedy samples),
+  `tools/check_trained.py` + `tools/tardits_parity_ids.cpp` for trained-checkpoint parity,
+  `devops/colab.md` (Drive layout, env contract, collect/verify, gotchas).
+- **Run:** `hyper-l2-smollm2-e1` on a T4 via dsh-colab: level 2, C=160 H=8 (hs=20), 6 layers,
+  block 512, batch 12, lr 6e-4, 49.36M params, 200M-token corpus (FineWeb sample-10BT with the
+  SmolLM2 49152 BPE tokenizer). ~7.0k tok/s fp32; loss 10.5 -> 8.2 in the first 0.5M tokens.
+  Checkpoint every 15 min to `MyDrive/tardits/runs/hyper-l2-smollm2-e1/ckpt.pt`.
+- **Next:** when a checkpoint is worth it, convert with `--tokenizer-dir build/tokenizers/smollm2`
+  and compare C++ KV-cached prefill against the Python full-window forward (`check_trained.py`),
+  then listen to `llama-completion`.

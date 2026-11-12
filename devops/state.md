@@ -31,6 +31,7 @@ Research tree (read-only): [`lina.md`](lina.md).
 | `tardits` (RAT) levels 2-4 | **M4b done**: fused `ggml_tardits_scan_cd` (bilinear ingest + decay + recall, one node); quaternion **1.6e-6**, octonion **8.3e-7**, sedenion **5.5e-7**, prefill-44 ~5-13e-7, greedy exact, all generate |
 | Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (**16 checks**: single-step + prefill-44 for RAT and HyperFormer at levels 1-4); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
 | Tokenizers | **M4c done**: char-level RWKV default; BPE via `--tokenizer-dir` (SmolLM2 -> `tokenizer.ggml.pre = smollm`, vocab 49152); exact vs HF on 95/95 encode + 95/95 detok (`tools/check_tokenizer.py`); char GGUFs byte-identical |
+| Trained checkpoint | in flight: `hyper-l2-smollm2-e1` (level 2, 49.36M params, SmolLM2 BPE), Colab T4 ~7k tok/s, Drive `runs/hyper-l2-smollm2-e1/ckpt.pt`; see [`colab.md`](colab.md) |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
@@ -69,13 +70,18 @@ real matrix at conversion and applied by `build_attn`. Verified in
 `tardits2gguf/tools/check_parity.sh`: 4/4 PASS (`rat` 3.3e-6 / 3.8e-6, `hyper` 1.9e-6 / 1.9e-6),
 greedy chains exact, both families generate via stock `llama-completion`.
 
-**M4 - levels 2-4. Partially done (M4a, HyperFormer).** `ggml_cd_mul` (CPU f32, levels 1-4)
+**M4 - levels 2-4. DONE (both families, `44411d817`).** `ggml_cd_mul` (CPU f32, levels 1-4)
 plus probe-derived real spread matrices for every hypercomplex linear; interleaved component
 layout per channel; GyRoPE generalised to n components; HyperRMSNorm uses the same
-rms_norm/sqrt(2) trick. Levels 2-4 parity all ~3-7e-7 with exact greedy. **M4b (RAT levels 2-4) is also done**: the recurrence/ingest/recall are bilinear, so one fused
+rms_norm/sqrt(2) trick; the RAT recurrence/ingest/recall are bilinear, so one fused
 `ggml_tardits_scan_cd` node does decay + ingest + recall for a whole token block (level in op
-params, gamma `[n,hs_v,hs_k,H]`, state `[n*hs*hs*H]` per sequence). Level-1 `ggml_tardits_scan`
-is untouched. Remaining: a true CTest fixture that generates a tiny GGUF in the build tree (#6).
+params, gamma `[n,hs_v,hs_k,H]`, state `[n*hs*hs*H]`). Level-1 `ggml_tardits_scan` untouched.
+Parity: hyper levels 2-4 3.3e-7..5.4e-7, RAT levels 2-4 5.5e-7..1.6e-6, greedy exact,
+`check_parity.sh` 16/16. Remaining follow-up: true CTest fixture (tiny GGUF in the build tree).
+
+**M4d - a real trained checkpoint (in flight, not blocking).** `hyper-l2-smollm2-e1` on Colab:
+HyperFormer level 2, 49.36M params, FineWeb + SmolLM2 BPE (49152 vocab), ~7k tok/s on a T4,
+Drive checkpoints every 15 min; pipeline and collect/verify commands in [`colab.md`](colab.md).
 
 **M5 - Android.** Cross-build the fork (NDK r28c, arm64), run as the local `llama-server`
 behind WhaleDroid's provider; quant policy measured, not assumed ([`android.md`](android.md)).
