@@ -163,6 +163,22 @@ The spread matrices are **probed** from the reference module (n basis vectors pe
 the checkpoint's multiplication convention is not textbook, so deriving them on paper is a trap.
 RAT levels 2-4 are not converted yet (M4b).
 
+## Tokenizer
+
+Two modes, selected at conversion time:
+
+- **default (char-level):** `--vocab <file>` writes `tokenizer.ggml.model = "rwkv"` with one
+  token per character (no BOS/EOS/UNK). This is what the shipped LinA checkpoints use.
+- **BPE (`--tokenizer-dir <dir with tokenizer.json>` or `--tokenizer-json <path>`):** writes a
+  GPT-2-style BPE that llama.cpp can load: `tokenizer.ggml.model = "gpt2"`,
+  `tokenizer.ggml.pre` from the HF pre-tokenizer (`"smollm"` for SmolLM2's
+  `Sequence(Digits(individual_digits=true), ByteLevel)`, `"gpt-2"` for plain ByteLevel),
+  plus `.tokens`, `.token_type` (CONTROL for added/special tokens), `.merges`, `.scores`
+  (zeros), bos/eos/unk ids and `add_bos_token/add_eos_token = false`.
+  Verified by `tardits2gguf/tools/check_tokenizer.py`: 95/95 encode + 95/95 detokenize equal
+  to the HF `tokenizers` reference (whitespace, newlines, punctuation, digits, unicode, code,
+  edge cases), plus special-token probes. Char-level GGUFs regenerate byte-identically.
+
 ## Tensor names (checkpoint -> GGUF)
 
 Storage rule: complex tensors become **two f32 tensors** named `<name>.real` / `<name>.imag`;

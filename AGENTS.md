@@ -122,8 +122,9 @@ model truth.
   renormalize, do not assume unit decay. State must read the stored values.
 - **ggml dims are reversed vs PyTorch** (`ne[0]` is innermost; a `[out, in]` weight is
   `ne = {in, out}`). Most porting bugs are strides/shapes/dtypes, not math.
-- **Char-level tokenizer.** Vocab is built at training time (96 ASCII chars for FineWeb, 65
-  for Shakespeare), no BOS/EOS/UNK. The vocab file is separate from the checkpoint.
+- **Tokenizer is pluggable.** Default is a char-level RWKV-style vocab (96 ASCII for FineWeb,
+  no BOS/EOS); `--tokenizer-dir` writes a GPT-2/SmolLM2-style BPE (`tokenizer.ggml.pre =
+  smollm`). Char-level GGUFs must stay byte-identical when no tokenizer is passed.
 - **Fork merge surface / GGUF contract.** Our root `AGENTS.md` replaces upstream's (keep ours,
   refresh the vendored copy); published GGUFs must stay readable by stock `gguf-dump`.
 

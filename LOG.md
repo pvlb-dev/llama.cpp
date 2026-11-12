@@ -152,3 +152,17 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   regression unchanged (16/16 PASS); all three RAT CD GGUFs generate via `llama-completion`
   (random-init, so gibberish is expected).
 - **Rollback:** revert this commit; `models/` GGUFs/checkpoints are gitignored.
+
+## 2026-11-12T21:20Z - M4c: SmolLM2 BPE tokenizer in GGUF
+
+- **Changed:** converter gained `--tokenizer-dir` / `--tokenizer-json`; writes a GPT-2-style BPE
+  that stock llama.cpp loads (`model = gpt2`, `.pre = smollm`, tokens, merges, CONTROL token
+  types, bos/eos/unk ids, add_bos/eos false). `smollm` pre-tokenizer required for SmolLM2's
+  Digits+ByteLevel sequence (verified against 5 candidate pre types; gpt-2/qwen2/llama-bpe
+  all fail some whitespace/detok cases). Char-level `--vocab` path unchanged.
+  New `tardits2gguf/tools/check_tokenizer.py` + `tools/tardits_tokenizer.cpp` compare exact ids
+  and detokenization against the HF `tokenizers` reference (95 cases, 10 categories).
+- **Verified:** encode 95/95, detok 95/95, special probes 3/3; `rat45m.gguf` and
+  `hyper11m.gguf` regenerate byte-identically (sha256); `check_parity.sh` 16/16 PASS.
+- **Why:** the trained hypercomplex checkpoint uses the SmolLM2 tokenizer (real words instead of
+  characters), so the GGUF must carry a real BPE tokenizer for `llama-completion` to speak.

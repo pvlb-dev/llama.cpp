@@ -30,6 +30,7 @@ Research tree (read-only): [`lina.md`](lina.md).
 | `tardits-hyper` levels 2-4 | **M4a done**: `ggml_cd_mul` op, probe-derived spread matrices, interleaved component layout; quaternion **5.1e-7**, octonion **5.4e-7**, sedenion **3.3e-7** (single-step) and ~4-7e-7 prefill-44, greedy exact, all generate |
 | `tardits` (RAT) levels 2-4 | **M4b done**: fused `ggml_tardits_scan_cd` (bilinear ingest + decay + recall, one node); quaternion **1.6e-6**, octonion **8.3e-7**, sedenion **5.5e-7**, prefill-44 ~5-13e-7, greedy exact, all generate |
 | Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (**16 checks**: single-step + prefill-44 for RAT and HyperFormer at levels 1-4); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
+| Tokenizers | **M4c done**: char-level RWKV default; BPE via `--tokenizer-dir` (SmolLM2 -> `tokenizer.ggml.pre = smollm`, vocab 49152); exact vs HF on 95/95 encode + 95/95 detok (`tools/check_tokenizer.py`); char GGUFs byte-identical |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),

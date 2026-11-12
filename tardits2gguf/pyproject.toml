@@ -27,3 +27,8 @@ gguf = { path = "../gguf-py", editable = true }
 name = "pytorch"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[dependency-groups]
+dev = [
+    "tokenizers>=0.23.3",
+]

@@ -15,7 +15,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -72,6 +74,133 @@ def load_vocab(path: Path, vocab_size: int) -> list[str]:
             f"{path}: vocab has {len(text)} chars but the model has vocab_size={vocab_size}"
         )
     return list(text)
+
+
+@dataclass
+class BPETokenizer:
+    """Everything llama.cpp needs for a GPT-2/ByteLevel BPE vocabulary."""
+
+    tokens: list[str]
+    token_types: list[int]          # llama.cpp: 1 = NORMAL, 3 = CONTROL, 4 = USER_DEFINED
+    merges: list[str]
+    pre: str                        # tokenizer.ggml.pre
+    bos_id: int
+    eos_id: int
+    unk_id: int
+    add_bos: bool
+    add_eos: bool
+
+
+def _pre_tokenizer_kind(spec: object) -> str | None:
+    return spec.get("type") if isinstance(spec, dict) else None
+
+
+def detect_pre_tokenizer(data: dict) -> str:
+    """Map the HF pre_tokenizer to the llama.cpp `tokenizer.ggml.pre` value.
+
+    SmolLM2 uses Sequence(Digits(individual_digits=true), ByteLevel(use_regex=true)),
+    which llama.cpp implements as the dedicated "smollm" pre-tokenizer (digit split
+    followed by the GPT-2 regex). A plain ByteLevel pre-tokenizer is "gpt-2".
+    """
+    pre = data.get("pre_tokenizer")
+    if _pre_tokenizer_kind(pre) == "Sequence":
+        parts = pre.get("pretokenizers") or []
+        kinds = [_pre_tokenizer_kind(p) for p in parts]
+        digits = parts[0] if len(parts) == 2 else {}
+        byte_level = parts[1] if len(parts) == 2 else {}
+        if (kinds == ["Digits", "ByteLevel"]
+                and digits.get("individual_digits") is True
+                and byte_level.get("use_regex", True)):
+            return "smollm"
+    elif _pre_tokenizer_kind(pre) == "ByteLevel" and pre.get("use_regex", True):
+        return "gpt-2"
+    raise SystemExit(
+        "unsupported pre_tokenizer in tokenizer.json: only SmolLM2's "
+        "Sequence(Digits(individual_digits=true), ByteLevel) and plain ByteLevel are supported"
+    )
+
+
+def _special_token_text(value: object) -> str | None:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("content"), str):
+        return value["content"]
+    return None
+
+
+def load_bpe_tokenizer(tokenizer_json: Path, tokenizer_config: Path | None = None) -> BPETokenizer:
+    """Read tokenizer.json (and tokenizer_config.json, if present) into GGUF vocabulary data."""
+    data = json.loads(tokenizer_json.read_text(encoding="utf-8"))
+    model = data.get("model") or {}
+    if model.get("type") != "BPE":
+        raise SystemExit(f"{tokenizer_json}: model.type={model.get('type')!r}, expected 'BPE'")
+
+    vocab: dict[str, int] = model.get("vocab") or {}
+    if not vocab:
+        raise SystemExit(f"{tokenizer_json}: empty model.vocab")
+    n_vocab = max(vocab.values()) + 1
+    tokens: list[str | None] = [None] * n_vocab
+    for text, idx in vocab.items():
+        if not 0 <= idx < n_vocab:
+            raise SystemExit(f"{tokenizer_json}: token {text!r} has out-of-range id {idx}")
+        if tokens[idx] is not None and tokens[idx] != text:
+            raise SystemExit(f"{tokenizer_json}: duplicate id {idx}: {tokens[idx]!r} / {text!r}")
+        tokens[idx] = text
+
+    token_types = [int(TokenType.NORMAL)] * n_vocab
+    added = data.get("added_tokens") or []
+    for entry in sorted(added, key=lambda t: int(t["id"])):
+        idx = int(entry["id"])
+        text = entry["content"]
+        if idx >= len(tokens):
+            tokens.extend([None] * (idx + 1 - len(tokens)))
+            token_types.extend([int(TokenType.NORMAL)] * (idx + 1 - len(token_types)))
+        if tokens[idx] is not None and tokens[idx] != text:
+            raise SystemExit(
+                f"{tokenizer_json}: added token id {idx} is {text!r} but model.vocab has {tokens[idx]!r}"
+            )
+        tokens[idx] = text
+        token_types[idx] = int(
+            TokenType.CONTROL if entry.get("special", False) else TokenType.USER_DEFINED
+        )
+
+    missing = [i for i, t in enumerate(tokens) if t is None]
+    if missing:
+        raise SystemExit(f"{tokenizer_json}: {len(missing)} unused ids, first {missing[:5]}")
+
+    merges: list[str] = []
+    for m in model.get("merges") or []:
+        merge = " ".join(m) if isinstance(m, (list, tuple)) else str(m)
+        if " " not in merge.strip():
+            raise SystemExit(f"{tokenizer_json}: malformed merge {m!r}")
+        merges.append(merge)
+
+    text_to_id = {t: i for i, t in enumerate(tokens) if t is not None}
+    cfg: dict = {}
+    if tokenizer_config is not None and tokenizer_config.is_file():
+        cfg = json.loads(tokenizer_config.read_text(encoding="utf-8"))
+    special: dict[str, int] = {}
+    for name in ("bos", "eos", "unk"):
+        text = _special_token_text(cfg.get(f"{name}_token"))
+        if text is None:
+            # SmolLM2: bos = eos = unk = <|endoftext|> = 0
+            special[name] = 0
+            continue
+        if text not in text_to_id:
+            raise SystemExit(f"{tokenizer_json}: {name} token {text!r} is not in the vocabulary")
+        special[name] = text_to_id[text]
+
+    return BPETokenizer(
+        tokens=[t for t in tokens if t is not None],
+        token_types=token_types,
+        merges=merges,
+        pre=detect_pre_tokenizer(data),
+        bos_id=special["bos"],
+        eos_id=special["eos"],
+        unk_id=special["unk"],
+        add_bos=bool(cfg.get("add_bos_token", False)),
+        add_eos=bool(cfg.get("add_eos_token", False)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -343,60 +472,14 @@ def permute_lm_head_hc(W: torch.Tensor, level: int) -> np.ndarray:
 
 
 def convert_hyper_hc(sink: TensorSink, sd, cfg, arch: str) -> None:
-    """HyperFormer at level >= 2: single real tensors, all linears pre-spread."""
-    level = int(cfg.level)
-    C, H, L, V = int(cfg.n_embd), int(cfg.n_head), int(cfg.n_layer), int(cfg.vocab_size)
-    hs = C // H
-    hd = 2 ** (level - 1)
-    n = 2 ** level
-    used: set[str] = set()
+    """Level >= 2 (both families): delegate to convert_hc.
 
-    def take(key: str) -> torch.Tensor:
-        if key not in sd:
-            raise SystemExit(f"missing tensor {key}")
-        used.add(key)
-        return sd[key]
+    Kept as the call-site name; the implementation lives in convert_hc.py so the RAT and
+    HyperFormer CD paths share one layout table instead of drifting apart.
+    """
+    from .convert_hc import convert_hc
+    convert_hc(sink, sd, cfg, arch)
 
-    # embedding [V, C, hd] complex -> real [V, C*n] interleaved
-    emb = take("token_embedding.weight")
-    if tuple(emb.shape) != (V, C, hd):
-        raise SystemExit(f"token_embedding.weight: shape {tuple(emb.shape)} != {(V, C, hd)}")
-    sink.add("token_embd.weight", hc_interleaved(emb).reshape(V, C*n))
-
-    for i in range(L):
-        for ck_suffix, gguf_name in (("q_proj", "attn_q"), ("k_proj", "attn_k"),
-                                     ("v_proj", "attn_v"), ("out_proj", "attn_output")):
-            W = take(f"blocks.{i}.sa.{ck_suffix}.weight")
-            b = take(f"blocks.{i}.sa.{ck_suffix}.bias")
-            M, bi = spread_hyperlinear(W, b, level)
-            sink.add(f"blk.{i}.{gguf_name}.weight", M)
-            sink.add(f"blk.{i}.{gguf_name}.bias", bi)
-
-        for ck_suffix, gguf_name in (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down")):
-            W = take(f"blocks.{i}.sail.{ck_suffix}.weight")
-            b = take(f"blocks.{i}.sail.{ck_suffix}.bias")
-            M, bi = spread_hyperlinear(W, b, level)
-            sink.add(f"blk.{i}.{gguf_name}.weight", M)
-            sink.add(f"blk.{i}.{gguf_name}.bias", bi)
-
-        for ck_suffix, gguf_name in (("ln1", "attn_norm"), ("ln2", "ffn_norm")):
-            sink.add(f"blk.{i}.{gguf_name}.weight", take(f"blocks.{i}.{ck_suffix}.weight").reshape(C).numpy())
-
-        theta = take(f"blocks.{i}.sa.rope.theta")
-        sink.add(f"blk.{i}.rope_theta.weight", theta.numpy())
-        axis = take(f"blocks.{i}.sa.rope.axis_params")            # [H, hs, n-1]
-        if tuple(axis.shape) != (H, hs, n - 1):
-            raise SystemExit(f"rope.axis_params[{i}]: shape {tuple(axis.shape)} != {(H, hs, n-1)}")
-        u = axis / axis.norm(dim=-1, keepdim=True).clamp_min(1e-12)
-        sink.add(f"blk.{i}.rope_axis.weight", u.numpy())
-
-    sink.add("output_norm.weight", take("ln_f.weight").reshape(C).numpy())
-    lm = take("lm_head.lin.weight")
-    if tuple(lm.shape) != (V, C*n):
-        raise SystemExit(f"lm_head.lin.weight: shape {tuple(lm.shape)} != {(V, C*n)}")
-    sink.add("output.weight", permute_lm_head_hc(lm, level))
-
-    drop_unused(sd, used, arch)
 
 def convert_real(sink: TensorSink, sd, cfg, arch: str) -> None:
     C, L, V = int(cfg.n_embd), int(cfg.n_layer), int(cfg.vocab_size)
@@ -434,7 +517,8 @@ def drop_unused(sd, used: set[str], arch: str) -> None:
 # write + verify
 # ---------------------------------------------------------------------------
 
-def write_metadata(writer: gguf.GGUFWriter, cfg, arch: str, tokens: list[str]) -> None:
+def write_metadata(writer: gguf.GGUFWriter, cfg, arch: str, tokens: list[str],
+                   tokenizer: BPETokenizer | None = None) -> None:
     level = int(cfg.level)
     hd = 2 ** (level - 1) if level > 0 else 1
     n = 2 ** level if level > 0 else 1
@@ -458,16 +542,33 @@ def write_metadata(writer: gguf.GGUFWriter, cfg, arch: str, tokens: list[str]) -
     writer.add_uint32("tardits.n_embd", int(cfg.n_embd))
     writer.add_uint32("tardits.n_head", int(cfg.n_head))
     writer.add_uint32("tardits.n_layer", int(cfg.n_layer))
-    writer.add_uint32("tardits.vocab_size", int(cfg.vocab_size))
+    writer.add_uint32("tardits.vocab_size", len(tokens))
     writer.add_string("tardits.norm", str(cfg.norm))
     writer.add_bool("tardits.bidirectional", bool(cfg.bidirectional))
     writer.add_bool("tardits.gyrope", arch == "hyper")
     writer.add_string("tardits.storage", "split-re-im")
     writer.add_float32("tardits.dropout", float(cfg.dropout))
     writer.add_float32("tardits.norm_eps", 1.1920929e-7 if arch == "real" else 1e-6)
-    writer.add_tokenizer_model("rwkv")
-    writer.add_token_list(tokens)
-    writer.add_token_types([TokenType.NORMAL] * len(tokens))
+    if tokenizer is None:
+        # char-level RWKV-style vocabulary (one token per character, no specials)
+        writer.add_tokenizer_model("rwkv")
+        writer.add_token_list(tokens)
+        writer.add_token_types([TokenType.NORMAL] * len(tokens))
+        return
+
+    # GPT-2/ByteLevel BPE as required by llama.cpp's BPE loader (src/llama-vocab.cpp):
+    # merges are mandatory, scores are optional (zeros), CONTROL marks added tokens.
+    writer.add_tokenizer_model("gpt2")
+    writer.add_tokenizer_pre(tokenizer.pre)
+    writer.add_token_list(tokenizer.tokens)
+    writer.add_token_types(tokenizer.token_types)
+    writer.add_token_merges(tokenizer.merges)
+    writer.add_token_scores([0.0] * len(tokenizer.tokens))
+    writer.add_bos_token_id(tokenizer.bos_id)
+    writer.add_eos_token_id(tokenizer.eos_id)
+    writer.add_unk_token_id(tokenizer.unk_id)
+    writer.add_add_bos_token(tokenizer.add_bos)
+    writer.add_add_eos_token(tokenizer.add_eos)
 
 
 def verify(out: Path, expected: dict[str, np.ndarray]) -> None:
@@ -488,7 +589,11 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Convert a TARDITS checkpoint to GGUF")
     ap.add_argument("--ckpt", type=Path, required=True)
     ap.add_argument("--config", type=Path, help="training YAML (validated, not required)")
-    ap.add_argument("--vocab", type=Path, required=True, help="char vocab file from training")
+    vocab_group = ap.add_mutually_exclusive_group(required=True)
+    vocab_group.add_argument("--vocab", type=Path, help="char vocab file from training (RWKV tokenizer)")
+    vocab_group.add_argument("--tokenizer-dir", type=Path,
+                             help="directory containing tokenizer.json (+ tokenizer_config.json)")
+    vocab_group.add_argument("--tokenizer-json", type=Path, help="path to a HuggingFace tokenizer.json")
     ap.add_argument("--arch", choices=("real", "hyper", "rat"), help="override arch inference")
     ap.add_argument("-o", "--out", type=Path, required=True)
     args = ap.parse_args(argv)
@@ -497,19 +602,36 @@ def main(argv: list[str] | None = None) -> None:
     arch = args.arch or infer_arch(sd)
     if args.config:
         check_yaml_config(cfg, args.config)
-    tokens = load_vocab(args.vocab, int(cfg.vocab_size))
+
+    tokenizer: BPETokenizer | None = None
+    if args.vocab is not None:
+        tokens = load_vocab(args.vocab, int(cfg.vocab_size))
+    else:
+        tokenizer_json = args.tokenizer_json
+        if tokenizer_json is None:
+            tokenizer_json = args.tokenizer_dir / "tokenizer.json"
+        if not tokenizer_json.is_file():
+            raise SystemExit(f"{tokenizer_json}: no such file")
+        tokenizer_config = tokenizer_json.parent / "tokenizer_config.json"
+        tokenizer = load_bpe_tokenizer(tokenizer_json, tokenizer_config)
+        tokens = tokenizer.tokens
+        if len(tokens) != int(cfg.vocab_size):
+            raise SystemExit(
+                f"{tokenizer_json}: tokenizer has {len(tokens)} tokens but the model has "
+                f"vocab_size={cfg.vocab_size}; the checkpoint embedding would not match"
+            )
 
     sink = TensorSink()
     if arch == "real":
         convert_real(sink, sd, cfg, arch)
-    elif arch == "hyper" and int(cfg.level) >= 2:
+    elif int(cfg.level) >= 2:
         convert_hyper_hc(sink, sd, cfg, arch)
     else:
         convert_hyper_or_rat(sink, sd, cfg, arch)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     writer = gguf.GGUFWriter(str(args.out), "tardits-hyper" if arch == "hyper" else "tardits")
-    write_metadata(writer, cfg, arch, tokens)
+    write_metadata(writer, cfg, arch, tokens, tokenizer)
     for name, arr in sink.expected.items():
         writer.add_tensor(name, arr)
 
@@ -524,6 +646,11 @@ def main(argv: list[str] | None = None) -> None:
     info(f"wrote {args.out} ({nbytes / 1e6:.1f} MB tensors, {len(sink.expected)} tensors)")
     info(f"arch={arch} level={cfg.level} embd={cfg.n_embd} heads={cfg.n_head} "
          f"layers={cfg.n_layer} block={cfg.block_size} vocab={cfg.vocab_size}")
+    if tokenizer is not None:
+        info(f"tokenizer=gpt2 pre={tokenizer.pre} tokens={len(tokenizer.tokens)} "
+             f"merges={len(tokenizer.merges)} bos/eos/unk={tokenizer.bos_id}/"
+             f"{tokenizer.eos_id}/{tokenizer.unk_id} add_bos={tokenizer.add_bos} "
+             f"add_eos={tokenizer.add_eos}")
 
 
 if __name__ == "__main__":
