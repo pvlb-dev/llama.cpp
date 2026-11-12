@@ -204,3 +204,13 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   and `"The quick brown fox are available in the field, and a new way to improve your brand ..."`.
 - Local snapshots: `models/tardits/hyper_l2_smollm2_e1.pt` (6.01M) and
   `hyper_l2_smollm2_e1_step1941.pt` (11.9M), both gitignored; training continues to 300M.
+
+## 2026-11-12T21:45Z - training run pruned, resumed from step 1941
+
+- First run (`tardits-train`) was healthy to step 2600 / 15.97M tokens (loss 5.60) but Colab
+  **pruned** the VM at 22:23:49 because the kernel cell was orphaned by a 1800s exec. Last saved
+  checkpoint: step 1941 / 11.93M tokens (the <=15 min of training after it is lost).
+- Resumed on a fresh T4 (`tardits-train2`, same Drive run dir) from step 1941 with one attached
+  `timeout_s=28800` exec; the previous checkpoint (step 1941) is already collected locally and
+  verified (7.629e-06 parity, samples in `devops/colab.md`).
+- Lesson recorded: long training cells must be attached; a returned exec leaves the VM cullable.

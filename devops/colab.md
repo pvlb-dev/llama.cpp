@@ -40,6 +40,16 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
   (13.4M tokens). First word-level samples around step 1300; the first collected checkpoint
   (step 979) already converts and speaks through `llama-completion` (4.8e-6 parity).
 
+## Run history
+
+- 1st run (`tardits-train`): healthy to step 2600 / 15.97M tokens (loss 5.6), then the VM was
+  **pruned** by Colab at 22:23:49 because the training cell had been orphaned by a 1800s exec.
+  The last 15-min save was **step 1941 / 11.93M tokens**; everything after it is lost (<=15 min).
+- 2nd run (`tardits-train2`, resumed 2026-11-12T22:40): fresh VM, same Drive run dir, one
+  **attached `timeout_s=28800` exec** from /content/tardits/run_remote.py with the same env, so the
+  cell is never orphaned; auto-resumes from step 1941 after re-tokenizing FineWeb. Long runs must
+  always be attached - an exec that returns early leaves the VM to be reclaimed.
+
 ## Collected checkpoints (local, gitignored)
 
 | file | step / tokens | parity | notes |
