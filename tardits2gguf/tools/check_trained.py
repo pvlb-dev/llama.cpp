@@ -34,10 +34,9 @@ def main() -> int:
     from tardits.models.hyper import HyperFormer
     from tardits.models.rat import RAT
 
-    ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
-    cfg = ck["config"]
-    sd = ck["model_state_dict"]
-    from tardits2gguf.convert import infer_arch
+    from tardits2gguf.convert import infer_arch, load_checkpoint
+
+    sd, cfg = load_checkpoint(args.ckpt)
 
     arch = infer_arch(sd)
     model = (RAT if arch == "rat" else HyperFormer)(cfg)

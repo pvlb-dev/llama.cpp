@@ -42,7 +42,12 @@ def load_checkpoint(path: Path) -> tuple[dict[str, torch.Tensor], object]:
     ck = torch.load(path, map_location="cpu", weights_only=False)
     if not isinstance(ck, dict) or "model_state_dict" not in ck or "config" not in ck:
         raise SystemExit(f"{path}: not a tardits checkpoint (expected model_state_dict + config)")
-    return ck["model_state_dict"], ck["config"]
+    cfg = ck["config"]
+    if isinstance(cfg, dict):
+        # training checkpoints may store the config as a plain dict (see colab/train_hyper.py)
+        from tardits.models.base import ModelConfig
+        cfg = ModelConfig(**cfg)
+    return ck["model_state_dict"], cfg
 
 
 def infer_arch(sd: dict[str, torch.Tensor]) -> str:
@@ -546,7 +551,7 @@ def write_metadata(writer: gguf.GGUFWriter, cfg, arch: str, tokens: list[str],
     writer.add_string("tardits.norm", str(cfg.norm))
     writer.add_bool("tardits.bidirectional", bool(cfg.bidirectional))
     writer.add_bool("tardits.gyrope", arch == "hyper")
-    writer.add_string("tardits.storage", "split-re-im")
+    writer.add_string("tardits.storage", "interleaved-real" if level >= 2 else "split-re-im")
     writer.add_float32("tardits.dropout", float(cfg.dropout))
     writer.add_float32("tardits.norm_eps", 1.1920929e-7 if arch == "real" else 1e-6)
     if tokenizer is None:
