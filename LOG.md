@@ -195,3 +195,12 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   greedy `" of the U.S. and the U.S. and ..."`, temp 0.8 `" in the same issue the right and the
   end of the next four-year-old ... I have been a good thing for the past 20 years ..."`.
 - **Run state:** step 2180, 13.4M tokens, loss 5.6, ~6.5k tok/s, still training to 300M.
+
+## 2026-11-12T21:40Z - collected 11.9M-token checkpoint: more fluent
+
+- Step 1941 / 11.9M tokens (loss ~5.5) converts with the same pipeline: Python vs llama.cpp
+  **7.629e-06** parity (PASS), and the samples are noticeably more fluent:
+  `"The most important thing that I have been going to do more to change my health in my life..."`
+  and `"The quick brown fox are available in the field, and a new way to improve your brand ..."`.
+- Local snapshots: `models/tardits/hyper_l2_smollm2_e1.pt` (6.01M) and
+  `hyper_l2_smollm2_e1_step1941.pt` (11.9M), both gitignored; training continues to 300M.

@@ -40,6 +40,18 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
   (13.4M tokens). First word-level samples around step 1300; the first collected checkpoint
   (step 979) already converts and speaks through `llama-completion` (4.8e-6 parity).
 
+## Collected checkpoints (local, gitignored)
+
+| file | step / tokens | parity | notes |
+|---|---|---|---|
+| `models/tardits/hyper_l2_smollm2_e1.pt` | 979 / 6.01M | 4.768e-06 | first words |
+| `models/tardits/hyper_l2_smollm2_e1_step1941.pt` | 1941 / 11.9M | 7.629e-06 | fluent-ish English |
+
+Sample (11.9M tokens, `llama-completion -p "The most important thing" -n 60 --temp 0.8`):
+`" that I have been going to do more to change my health in my life. I read the things I can do
+with you! My last month I have been having a new company on this day in your home to the day of
+school. I love you, for a few minutes and I was"`
+
 ## Probe bug found by the trained checkpoint (2026-11-12)
 
 The spread matrices are probed from the reference module; the probe originally left the module
