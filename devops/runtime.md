@@ -235,6 +235,10 @@ Everything else should be new files. Review `git diff upstream/master --stat` be
   n basis vectors per channel and stores the exact `[C*n, C*n]` matrix + `[C*n]` bias. This also
   caught the lm-head component order (Python flatten is per channel `[re_*.., im_*..]`, runtime is
   interleaved, so the lm-head columns are permuted at conversion).
+- **Probe trap:** `spread_hyperlinear` must zero the module bias before probing the n basis
+  vectors - otherwise every column picks up the bias vector and the graph adds the bias again.
+  Random fixtures init the bias to zero so the bug is invisible there; the first trained
+  checkpoint exposed it (max_abs 13.0 -> 4.8e-6 after the fix).
 - **`ggml_cd_mul`** (`ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/ops.cpp`):
   elementwise Cayley-Dickson product on `{n, ...}` tensors, level 1-4 in op params. Recursive
   complex-vector kernel (n<=16); used by SAIL and by GyRoPE (rotor `cd_mul`).

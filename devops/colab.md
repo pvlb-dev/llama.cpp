@@ -36,7 +36,17 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
 - HyperFormer level 2 (quaternion), C=160, H=8 (hs=20), 6 layers, block 512, batch 12,
   lr 6e-4 warmup 400 steps, 49.36M params, 200M token corpus (FineWeb `sample-10BT`,
   SmolLM2 tokenizer vocab 49152), 300M token budget.
-- T4: ~7.0k tok/s in fp32; loss 10.5 -> 8.2 in the first 0.5M tokens.
+- T4: ~6.5-7.0k tok/s in fp32; loss 10.5 at step 20 -> 5.9 at step 1300 -> **5.6 at step 2180**
+  (13.4M tokens). First word-level samples around step 1300; the first collected checkpoint
+  (step 979) already converts and speaks through `llama-completion` (4.8e-6 parity).
+
+## Probe bug found by the trained checkpoint (2026-11-12)
+
+The spread matrices are probed from the reference module; the probe originally left the module
+bias in place, so every column carried the bias and the graph added it again. Random fixtures
+initialise the bias to zero, so every earlier parity test was blind to it; the trained checkpoint
+exposed it (max_abs 13.0). Fix: zero `lin.bias` while probing and add the bias once. The full
+16-check suite still passes afterwards.
 - Long run is attached in a `colab exec` (keeps the VM alive); checkpoint every 15 min means a
   reclaimed VM loses at most that window.
 

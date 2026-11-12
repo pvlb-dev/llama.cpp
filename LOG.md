@@ -180,3 +180,18 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - **Next:** when a checkpoint is worth it, convert with `--tokenizer-dir build/tokenizers/smollm2`
   and compare C++ KV-cached prefill against the Python full-window forward (`check_trained.py`),
   then listen to `llama-completion`.
+
+## 2026-11-12T21:16Z - M4e: trained quaternion checkpoint speaks through llama.cpp (+ probe bias fix)
+
+- **Found by the first trained checkpoint:** `spread_hyperlinear` probed the reference
+  `HyperLinear` with its bias still attached, so every spread column contained the bias vector
+  and the graph added it a second time. Random fixtures init the bias to zero, so the whole
+  level 2-4 parity suite was blind to it; the trained (non-zero-bias) checkpoint showed
+  max_abs 13.0. Fix: zero `lin.bias` during probing, emit `hc_interleaved(b)` once.
+  Probe-vs-module is now 5.7e-7 on trained block-0 weights; 16/16 parity still PASS.
+- **Trained checkpoint end to end:** `hyper-l2-smollm2-e1` (level 2, 49.36M params, FineWeb +
+  SmolLM2 BPE, step 979 / 6.01M tokens) converts with `--tokenizer-dir`; Python full-window
+  forward vs llama.cpp KV-cached prefill **4.768e-06**; stock `llama-completion`:
+  greedy `" of the U.S. and the U.S. and ..."`, temp 0.8 `" in the same issue the right and the
+  end of the next four-year-old ... I have been a good thing for the past 20 years ..."`.
+- **Run state:** step 2180, 13.4M tokens, loss 5.6, ~6.5k tok/s, still training to 300M.
