@@ -246,3 +246,17 @@ Everything else should be new files. Review `git diff upstream/master --stat` be
   `wo=nullptr`, then the spread out_proj + bias in the graph.
 - **Parity:** `check_parity.sh` covers single-step + prefill-44 for level 1 (RAT/hyper) and levels
   2-4 (random-init fixtures, `tools/make_random_fixtures.py`); all 10 checks PASS.
+
+## M4b status (2026-11-12) - RAT levels 2-4
+
+- **One fused node:** `ggml_tardits_scan_cd(v, k, q, gamma, state, level)` performs, per head:
+  `S_t = cd_mul(S_{t-1}, gamma) + cd_mul(v_t, conj(k_t))`, `out_t = scale * sum_k cd_mul(S_t, q_t)`
+  for the whole token block. Ingest and recall are bilinear in hypercomplex components, so they
+  cannot be expanded with elementwise ops without an n^2/n^3 graph explosion - hence the fused op.
+- **Layouts:** v/k/q `[n, hs, H, T]`, gamma `[n, hs_v, hs_k, H]`, state `[n*hs*hs*H]` per sequence
+  (per-head contiguous blocks), result 1-D = outputs then new state; `scale = 1/sqrt(n*hs)`.
+- **State size** is already correct for every level via the level-1 formula
+  (`ssm_d_inner * ssm_d_state = n*hs^2*H`), because n = 2*hyper_dim.
+- **Parity:** goldens are the `RAT.step` recurrence (never the de Moivre scan, even for levels
+  <= 3). Single-step / prefill-44: quaternion 1.6e-6 / 1.3e-6, octonion 8.3e-7 / 8.9e-7,
+  sedenion 5.5e-7 / 5.2e-7; greedy chains exact; level-1 regression unchanged.

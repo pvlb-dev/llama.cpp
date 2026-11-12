@@ -1,0 +1,23 @@
+{
+  "arch": "rat",
+  "checkpoint": "../models/tardits/ratquat_random.pt",
+  "vocab": "/home/pvl/Projects/Deeps/LinA/.cache/kaggle/prep-out/fineweb/vocab.txt",
+  "text": "The quick brown fox jumps over the lazy dog.",
+  "config": {
+    "level": 2,
+    "block_size": 64,
+    "vocab_size": 96,
+    "n_head": 4,
+    "n_embd": 24,
+    "n_layer": 4,
+    "dropout": 0.1,
+    "norm": "branch",
+    "bidirectional": false
+  },
+  "params_floats": 88152,
+  "reference": "RAT.step recurrence",
+  "torch": "2.15.0+cu132",
+  "tolerance_note": "f32: expect ~1e-4 relative, never bit-exact; the RAT scan is NOT a reference",
+  "scan_abs_drift": 7.867813110351562e-06,
+  "scan_rel_drift": 5.010378315447042e-06
+}

@@ -49,8 +49,8 @@ S) plus **RAT**, a linear fast-weight attention with O(1) decode. The port has t
 2. **Runtime (C++/ggml, second):** two arch strings in this fork - `tardits` (recurrent, RAT)
    and `tardits-hyper` (attention, HyperFormer with GyRoPE and SAIL).
 
-RAT level 1 and HyperFormer levels 1-4 (complex/quaternion/octonion/sedenion) all run; next
-is **M4b: RAT levels 2-4**, then Android.
+RAT and HyperFormer all run at every CD level (complex/quaternion/octonion/sedenion); next is
+a real trained hypercomplex checkpoint (SmolLM2 tokenizer) and then Android.
 Live state, roadmap and open questions are in [`devops/state.md`](devops/state.md). Read it
 before picking work.
 

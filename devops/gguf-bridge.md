@@ -154,7 +154,8 @@ pairs. A channel holds n = 2^level reals in interleaved component order
 | `blocks.i.sa.{q,k,v,out}_proj.weight [out,in,hd]` | `blk.i.attn_{q,k,v,output}.weight` | real spread `[in*n, out*n]` |
 | same `.bias` | `blk.i.attn_*.bias` | `[out*n]` |
 | `blocks.i.sail.{w1,w2,w3}.*` | `blk.i.ffn_{gate,up,down}.*` | same spread rules |
-| `blocks.i.sa.rope.theta` / `.axis_params` | `blk.i.rope_theta.weight`, `blk.i.rope_axis.weight` | `[hs,H]`, `[n-1,hs,H]` (axis normalized) |
+| `blocks.i.sa.rope.theta` / `.axis_params` (hyper) | `blk.i.rope_theta.weight`, `blk.i.rope_axis.weight` | `[hs,H]`, `[n-1,hs,H]` (axis normalized) |
+| `blocks.i.sa.gamma` (rat) | `blk.i.attn_gamma.weight` | `[n,hs_v,hs_k,H]`, interleaved per (v,k) pair |
 | `blocks.i.ln1/ln2`, `ln_f` | `blk.i.attn_norm/ffn_norm`, `output_norm` | `[C]` |
 | `lm_head.lin.weight` | `output.weight` | `[C*n,V]`, columns permuted to interleaved order |
 

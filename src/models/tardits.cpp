@@ -43,7 +43,6 @@ void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {
     GGML_ASSERT(level >= 1 && level <= 4);
     GGML_ASSERT(arch_family == "rat" || arch_family == "hyper");
     GGML_ASSERT(hyper_dim == (1 << (level - 1)));
-    GGML_ASSERT(arch_family == "hyper" || level == 1); // RAT levels 2-4 are M4b
 
     const uint32_t hs = hparams.n_embd / hparams.n_head();
     const uint32_t n  = 1u << level;
@@ -73,7 +72,7 @@ void llama_model_tardits::load_arch_tensors(llama_model_loader & ml) {
     const int64_t hs = n_embd / n_head;
     const int64_t n  = 1ll << level;
     const bool is_rat = arch_family == "rat";
-    const bool hc     = !is_rat && level >= 2;
+    const bool hc     = level >= 2;
 
     if (hc) {
         // level >= 2: single real tensors, hypercomplex components interleaved per channel,
@@ -103,8 +102,13 @@ void llama_model_tardits::load_arch_tensors(llama_model_loader & ml) {
                 *r.b = create_tensor(tn(r.t, "bias",   i), {n*n_embd}, 0);
             }
 
-            L.rope_theta = create_tensor(tn(LLM_TENSOR_ROPE_THETA, "weight", i), {hs, n_head}, 0);
-            L.rope_axis  = create_tensor(tn(LLM_TENSOR_ROPE_AXIS,  "weight", i), {n - 1, hs, n_head}, 0);
+            if (is_rat) {
+                // gamma: [n, hs_v, hs_k, H], interleaved hypercomplex per (v,k) pair
+                L.gamma_re = create_tensor(tn(LLM_TENSOR_ATTN_GAMMA, "weight", i), {n, hs, hs, n_head}, 0);
+            } else {
+                L.rope_theta = create_tensor(tn(LLM_TENSOR_ROPE_THETA, "weight", i), {hs, n_head}, 0);
+                L.rope_axis  = create_tensor(tn(LLM_TENSOR_ROPE_AXIS,  "weight", i), {n - 1, hs, n_head}, 0);
+            }
         }
         (void) ml;
         return;
@@ -204,19 +208,15 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
     const int32_t n_embd_s = (int32_t) hparams.n_embd_s();
 
     const int level = (int) m.level;
-    const bool hc   = !is_rat && level >= 2;
+    const bool hc   = level >= 2;
 
     if (hc) {
-        // ---- HyperFormer level >= 2: one real tensor per activation ------------
+        // ---- level >= 2: one real tensor per activation ------------------------
         // layout: n hypercomplex components interleaved per channel
         const int64_t n  = 1ll << level;
         const int64_t hd = n / 2;
         const int64_t F  = C * n;                                   // flattened channel size
         (void) hd;
-
-        llm_graph_input_attn_kv * inp_attn = build_attn_inp_kv();
-        auto inp_out_ids = build_inp_out_ids();
-        ggml_tensor * inp_pos = build_inp_pos();
 
         auto inp_tok = std::make_unique<llm_graph_input_tt_tokens>();
         inp_tok->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tok);
@@ -225,6 +225,7 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
         res->add_input(std::move(inp_tok));
 
         ggml_tensor * x_flat = ggml_get_rows(ctx0, m.tok_embd, tok_ids);   // {F, T}
+        auto inp_out_ids = build_inp_out_ids();
 
         auto lin = [&](ggml_tensor * w, ggml_tensor * b, ggml_tensor * inp) -> ggml_tensor * {
             return ggml_add(ctx0, ggml_mul_mat(ctx0, w, inp), b);
@@ -240,61 +241,107 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
             return ggml_mul(ctx0, y, we);
         };
 
-        // GyRoPE rotor in interleaved order: [cos(phi), sin(phi)*u_0, ...]
-        auto gyrope = [&](ggml_tensor * flat, const llama_model_tardits::layer & L) -> ggml_tensor * {
-            ggml_tensor * pos = ggml_cast(ctx0, inp_pos, GGML_TYPE_F32);
-            pos = ggml_reshape_3d(ctx0, pos, 1, 1, n_tok);
+        if (is_rat) {
+            // ---- RAT level >= 2: fused hypercomplex fast-weight scan -----------
+            llm_graph_input_rs * inp_rs = build_rs_inp();
+            for (int il = 0; il < n_layer; ++il) {
+                const auto & L = m.layers_tt[il];
 
-            ggml_tensor * th3 = ggml_reshape_3d(ctx0, L.rope_theta, hs, H, 1);
-            ggml_tensor * shp2 = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, hs, H, n_tok);
-            ggml_tensor * phi = ggml_mul(ctx0,
-                    ggml_repeat(ctx0, th3, shp2),
-                    ggml_repeat(ctx0, pos, shp2));                    // {hs,H,T}
-            ggml_tensor * c = ggml_cos(ctx0, phi);
-            ggml_tensor * s = ggml_sin(ctx0, phi);
+                ggml_tensor * q = lin(L.q_w_re, L.q_b_re, x_flat);   // {F,T}
+                ggml_tensor * k = lin(L.k_w_re, L.k_b_re, x_flat);
+                ggml_tensor * v = lin(L.v_w_re, L.v_b_re, x_flat);
 
-            // imag components: sin(phi) * u (u has n-1 entries)
-            ggml_tensor * shp3 = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, n - 1, hs, H, n_tok);
-            ggml_tensor * si   = ggml_repeat(ctx0, ggml_reshape_4d(ctx0, s, 1, hs, H, n_tok), shp3);
-            ggml_tensor * u    = ggml_reshape_4d(ctx0, L.rope_axis, n - 1, hs, H, 1);
-            ggml_tensor * sinus = ggml_mul(ctx0, si, u);               // {n-1,hs,H,T}
+                ggml_tensor * q4 = ggml_reshape_4d(ctx0, q, n, hs, H, n_tok);
+                ggml_tensor * k4 = ggml_reshape_4d(ctx0, k, n, hs, H, n_tok);
+                ggml_tensor * v4 = ggml_reshape_4d(ctx0, v, n, hs, H, n_tok);
 
-            ggml_tensor * rotor = ggml_concat(ctx0,
-                    ggml_reshape_4d(ctx0, c, 1, hs, H, n_tok), sinus, 0);   // {n,hs,H,T}
-            rotor = ggml_reshape_3d(ctx0, rotor, n, C, n_tok);
+                ggml_tensor * s_l = mctx_recr->get_s_l(il);
+                ggml_tensor * st  = build_rs(inp_rs, s_l, n_embd_s, 1);        // {n_embd_s, 1}
 
-            ggml_tensor * q3 = ggml_reshape_3d(ctx0, flat, n, C, n_tok);
-            return ggml_cd_mul(ctx0, q3, rotor, level);                // {n,C,T}
-        };
+                // one node: decay + ingest + recall for the whole token block
+                ggml_tensor * scan = ggml_tardits_scan_cd(ctx0, v4, k4, q4, L.gamma_re, st, level);
 
-        for (int il = 0; il < n_layer; ++il) {
-            const auto & L = m.layers_tt[il];
+                ggml_tensor * out_flat = ggml_view_2d(ctx0, scan, F, n_tok, F*4, 0);
+                ggml_tensor * o   = lin(L.o_w_re, L.o_b_re, out_flat);
+                ggml_tensor * o_n = hnorm_hc(o, L.attn_norm);
+                x_flat = ggml_add(ctx0, x_flat, o_n);
 
-            ggml_tensor * q = lin(L.q_w_re, L.q_b_re, x_flat);
-            ggml_tensor * k = lin(L.k_w_re, L.k_b_re, x_flat);
-            ggml_tensor * v = lin(L.v_w_re, L.v_b_re, x_flat);
+                // write the new state back (after the old state has been consumed)
+                ggml_tensor * s_new = ggml_view_2d(ctx0, scan, n_embd_s, 1,
+                        (size_t) n_embd_s*4, (size_t) F*n_tok*4);
+                const int32_t head = (int32_t) mctx_recr->get_head();
+                ggml_tensor * dst = ggml_view_2d(ctx0, s_l, n_embd_s, 1, s_l->nb[1],
+                        (size_t) head * s_l->nb[1]);
+                ggml_build_forward_expand(gf, ggml_cpy(ctx0, s_new, dst));
 
-            ggml_tensor * qg = gyrope(q, L);                           // {n,C,T}
-            ggml_tensor * kg = gyrope(k, L);
+                // SAIL: w3(cd_mul(w1(x), w2(x)))
+                ggml_tensor * a = ggml_reshape_3d(ctx0, lin(L.gate_w_re, L.gate_b_re, x_flat), n, C, n_tok);
+                ggml_tensor * b = ggml_reshape_3d(ctx0, lin(L.up_w_re,   L.up_b_re,   x_flat), n, C, n_tok);
+                ggml_tensor * p = ggml_cd_mul(ctx0, a, b, level);
+                ggml_tensor * f   = lin(L.down_w_re, L.down_b_re, ggml_reshape_2d(ctx0, p, F, n_tok));
+                ggml_tensor * f_n = hnorm_hc(f, L.ffn_norm);
+                x_flat = ggml_add(ctx0, x_flat, f_n);
+            }
+        } else {
+            // ---- HyperFormer level >= 2: GyRoPE + real-channel attention --------
+            llm_graph_input_attn_kv * inp_attn = build_attn_inp_kv();
+            ggml_tensor * inp_pos = build_inp_pos();
 
-            // attention over n*hs real channels per head
-            ggml_tensor * qf = ggml_reshape_3d(ctx0, qg, n*hs, H, n_tok);
-            ggml_tensor * kf = ggml_reshape_3d(ctx0, kg, n*hs, H, n_tok);
-            ggml_tensor * vf = ggml_reshape_3d(ctx0, v,  n*hs, H, n_tok);
+            // GyRoPE rotor in interleaved order: [cos(phi), sin(phi)*u_0, ...]
+            auto gyrope = [&](ggml_tensor * flat, const llama_model_tardits::layer & L) -> ggml_tensor * {
+                ggml_tensor * pos = ggml_cast(ctx0, inp_pos, GGML_TYPE_F32);
+                pos = ggml_reshape_3d(ctx0, pos, 1, 1, n_tok);
 
-            ggml_tensor * attn = build_attn(inp_attn, nullptr, nullptr, nullptr,
-                    qf, kf, vf, nullptr, nullptr, nullptr, 1.0f/std::sqrt(float(n*hs)), il); // {F,T}
-            ggml_tensor * o = lin(L.o_w_re, L.o_b_re, attn);
-            ggml_tensor * o_n = hnorm_hc(o, L.attn_norm);
-            x_flat = ggml_add(ctx0, x_flat, o_n);
+                ggml_tensor * th3 = ggml_reshape_3d(ctx0, L.rope_theta, hs, H, 1);
+                ggml_tensor * shp2 = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, hs, H, n_tok);
+                ggml_tensor * phi = ggml_mul(ctx0,
+                        ggml_repeat(ctx0, th3, shp2),
+                        ggml_repeat(ctx0, pos, shp2));                    // {hs,H,T}
+                ggml_tensor * c = ggml_cos(ctx0, phi);
+                ggml_tensor * s = ggml_sin(ctx0, phi);
 
-            // SAIL: w3(cd_mul(w1(x), w2(x)))
-            ggml_tensor * a = ggml_reshape_3d(ctx0, lin(L.gate_w_re, L.gate_b_re, x_flat), n, C, n_tok);
-            ggml_tensor * b = ggml_reshape_3d(ctx0, lin(L.up_w_re,   L.up_b_re,   x_flat), n, C, n_tok);
-            ggml_tensor * p = ggml_cd_mul(ctx0, a, b, level);           // {n,C,T}
-            ggml_tensor * f = lin(L.down_w_re, L.down_b_re, ggml_reshape_2d(ctx0, p, F, n_tok));
-            ggml_tensor * f_n = hnorm_hc(f, L.ffn_norm);
-            x_flat = ggml_add(ctx0, x_flat, f_n);
+                ggml_tensor * shp3 = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, n - 1, hs, H, n_tok);
+                ggml_tensor * si   = ggml_repeat(ctx0, ggml_reshape_4d(ctx0, s, 1, hs, H, n_tok), shp3);
+                ggml_tensor * u    = ggml_reshape_4d(ctx0, L.rope_axis, n - 1, hs, H, 1);
+                ggml_tensor * sinus = ggml_mul(ctx0, si, u);               // {n-1,hs,H,T}
+
+                ggml_tensor * rotor = ggml_concat(ctx0,
+                        ggml_reshape_4d(ctx0, c, 1, hs, H, n_tok), sinus, 0);   // {n,hs,H,T}
+                rotor = ggml_reshape_3d(ctx0, rotor, n, C, n_tok);
+
+                ggml_tensor * q3 = ggml_reshape_3d(ctx0, flat, n, C, n_tok);
+                return ggml_cd_mul(ctx0, q3, rotor, level);                // {n,C,T}
+            };
+
+            for (int il = 0; il < n_layer; ++il) {
+                const auto & L = m.layers_tt[il];
+
+                ggml_tensor * q = lin(L.q_w_re, L.q_b_re, x_flat);
+                ggml_tensor * k = lin(L.k_w_re, L.k_b_re, x_flat);
+                ggml_tensor * v = lin(L.v_w_re, L.v_b_re, x_flat);
+
+                ggml_tensor * qg = gyrope(q, L);                           // {n,C,T}
+                ggml_tensor * kg = gyrope(k, L);
+
+                // attention over n*hs real channels per head
+                ggml_tensor * qf = ggml_reshape_3d(ctx0, qg, n*hs, H, n_tok);
+                ggml_tensor * kf = ggml_reshape_3d(ctx0, kg, n*hs, H, n_tok);
+                ggml_tensor * vf = ggml_reshape_3d(ctx0, v,  n*hs, H, n_tok);
+
+                ggml_tensor * attn = build_attn(inp_attn, nullptr, nullptr, nullptr,
+                        qf, kf, vf, nullptr, nullptr, nullptr, 1.0f/std::sqrt(float(n*hs)), il); // {F,T}
+                ggml_tensor * o = lin(L.o_w_re, L.o_b_re, attn);
+                ggml_tensor * o_n = hnorm_hc(o, L.attn_norm);
+                x_flat = ggml_add(ctx0, x_flat, o_n);
+
+                // SAIL: w3(cd_mul(w1(x), w2(x)))
+                ggml_tensor * a = ggml_reshape_3d(ctx0, lin(L.gate_w_re, L.gate_b_re, x_flat), n, C, n_tok);
+                ggml_tensor * b = ggml_reshape_3d(ctx0, lin(L.up_w_re,   L.up_b_re,   x_flat), n, C, n_tok);
+                ggml_tensor * p = ggml_cd_mul(ctx0, a, b, level);           // {n,C,T}
+                ggml_tensor * f = lin(L.down_w_re, L.down_b_re, ggml_reshape_2d(ctx0, p, F, n_tok));
+                ggml_tensor * f_n = hnorm_hc(f, L.ffn_norm);
+                x_flat = ggml_add(ctx0, x_flat, f_n);
+            }
         }
 
         ggml_tensor * x_n = hnorm_hc(x_flat, m.output_norm);

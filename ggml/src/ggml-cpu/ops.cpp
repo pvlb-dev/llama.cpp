@@ -11775,6 +11775,103 @@ void ggml_compute_forward_cd_mul(
     }
 }
 
+// ggml_compute_forward_tardits_scan_cd
+
+static void cd_conj_f32(float * out, const float * a, int level) {
+    const int n = 1 << level;
+    const int hd = n/2;
+    std::vector<double> re(hd), im(hd), ore(hd), oim(hd);
+    for (int i = 0; i < hd; ++i) { re[i] = a[2*i]; im[i] = a[2*i + 1]; }
+    cd_conj_c(re.data(), im.data(), hd, ore.data(), oim.data());
+    for (int i = 0; i < hd; ++i) { out[2*i] = (float) ore[i]; out[2*i + 1] = (float) oim[i]; }
+}
+
+static void cd_mul_f32(float * out, const float * a, const float * b, int level) {
+    const int n = 1 << level;
+    const int hd = n/2;
+    std::vector<double> ar(hd), ai(hd), br(hd), bi(hd), ore(hd), oim(hd);
+    for (int i = 0; i < hd; ++i) {
+        ar[i] = a[2*i]; ai[i] = a[2*i + 1];
+        br[i] = b[2*i]; bi[i] = b[2*i + 1];
+    }
+    cd_mul_c(ar.data(), ai.data(), br.data(), bi.data(), hd, ore.data(), oim.data());
+    for (int i = 0; i < hd; ++i) { out[2*i] = (float) ore[i]; out[2*i + 1] = (float) oim[i]; }
+}
+
+static void ggml_compute_forward_tardits_scan_cd_f32(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    const int level = ggml_get_op_params_i32(dst, 0);
+    const int64_t n  = 1 << level;
+    const int64_t hd = n/2;
+    GGML_ASSERT(hd >= 1);
+
+    const ggml_tensor * v  = dst->src[0];
+    const ggml_tensor * k  = dst->src[1];
+    const ggml_tensor * q  = dst->src[2];
+    const ggml_tensor * g  = dst->src[3];
+    const ggml_tensor * st = dst->src[4];
+
+    const int64_t hs = v->ne[1];
+    const int64_t H  = v->ne[2];
+    const int64_t T  = v->ne[3];
+    const int64_t out_elems   = n*hs*H*T;
+    const int64_t state_elems = n*hs*hs*H;
+
+    const float * vd = (const float *) v->data;
+    const float * kd = (const float *) k->data;
+    const float * qd = (const float *) q->data;
+    const float * gd = (const float *) g->data;
+    const float * sd = (const float *) st->data;
+    float * od = (float *) dst->data;
+
+    const double scale = 1.0/std::sqrt((double) (n*hs));
+
+    const int64_t h0 = (H * params->ith    ) / params->nth;
+    const int64_t h1 = (H * (params->ith+1)) / params->nth;
+
+    std::vector<float> S((size_t) n*hs*hs);
+    std::vector<float> kconj(n), kv(n), dec(n), tmp(n), acc(n);
+
+    for (int64_t h = h0; h < h1; ++h) {
+        memcpy(S.data(), sd + h*n*hs*hs, sizeof(float)*n*hs*hs);
+        for (int64_t t = 0; t < T; ++t) {
+            // ingest + decay
+            for (int64_t vi = 0; vi < hs; ++vi) {
+                const float * vv = vd + n*(vi + hs*h + hs*H*t);
+                for (int64_t ki = 0; ki < hs; ++ki) {
+                    const float * kk = kd + n*(ki + hs*h + hs*H*t);
+                    cd_conj_f32(kconj.data(), kk, level);
+                    cd_mul_f32(kv.data(), vv, kconj.data(), level);
+                    const float * gg = gd + n*(vi + hs*(ki + hs*h));
+                    cd_mul_f32(dec.data(), S.data() + n*(vi + hs*ki), gg, level);
+                    float * sl = S.data() + n*(vi + hs*ki);
+                    for (int64_t p = 0; p < n; ++p) sl[p] = dec[p] + kv[p];
+                }
+            }
+            // recall
+            for (int64_t vi = 0; vi < hs; ++vi) {
+                for (int64_t p = 0; p < n; ++p) acc[p] = 0.0f;
+                for (int64_t ki = 0; ki < hs; ++ki) {
+                    const float * qq = qd + n*(ki + hs*h + hs*H*t);
+                    cd_mul_f32(tmp.data(), S.data() + n*(vi + hs*ki), qq, level);
+                    for (int64_t p = 0; p < n; ++p) acc[p] += tmp[p];
+                }
+                float * o = od + n*(vi + hs*h + hs*H*t);
+                for (int64_t p = 0; p < n; ++p) o[p] = (float) (acc[p]*scale);
+            }
+        }
+        memcpy(od + out_elems + h*n*hs*hs, S.data(), sizeof(float)*n*hs*hs);
+    }
+    GGML_UNUSED(state_elems);
+}
+
+void ggml_compute_forward_tardits_scan_cd(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    ggml_compute_forward_tardits_scan_cd_f32(params, dst);
+}
+
 // ggml_compute_forward_tardits_scan
 
 static void ggml_compute_forward_tardits_scan_f32(

@@ -1117,9 +1117,10 @@ static const char * GGML_OP_NAME[GGML_OP_COUNT] = {
     "GLU",
     "TARDITS_SCAN",
     "CD_MUL",
+    "TARDITS_SCAN_CD",
 };
 
-static_assert(GGML_OP_COUNT == 104, "GGML_OP_COUNT != 104");
+static_assert(GGML_OP_COUNT == 105, "GGML_OP_COUNT != 105");
 
 static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "none",
@@ -1235,9 +1236,10 @@ static const char * GGML_OP_SYMBOL[GGML_OP_COUNT] = {
     "glu(x)",
     "tardits_scan(kv,q,g,s)",
     "cd_mul(a,b)",
+    "tardits_scan_cd(v,k,q,g,s)",
 };
 
-static_assert(GGML_OP_COUNT == 104, "GGML_OP_COUNT != 104");
+static_assert(GGML_OP_COUNT == 105, "GGML_OP_COUNT != 105");
 
 static_assert(GGML_OP_POOL_COUNT == 2, "GGML_OP_POOL_COUNT != 2");
 
@@ -6118,6 +6120,39 @@ struct ggml_tensor * ggml_rwkv_wkv7(
     result->src[5] = b;
     result->src[6] = state;
 
+    return result;
+}
+
+// ggml_tardits_scan_cd
+
+struct ggml_tensor * ggml_tardits_scan_cd(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * v,
+        struct ggml_tensor  * k,
+        struct ggml_tensor  * q,
+        struct ggml_tensor  * gamma,
+        struct ggml_tensor  * state,
+                    int         level) {
+    GGML_ASSERT(v->type == GGML_TYPE_F32 && k->type == GGML_TYPE_F32 &&
+                q->type == GGML_TYPE_F32 && gamma->type == GGML_TYPE_F32);
+    GGML_ASSERT(level >= 2 && level <= 4);
+    GGML_ASSERT(ggml_are_same_shape(v, k) && ggml_are_same_shape(v, q));
+    const int64_t n = 1 << level;
+    GGML_ASSERT(v->ne[0] == n);
+    GGML_ASSERT(gamma->ne[0] == n && gamma->ne[1] == v->ne[1] &&
+                gamma->ne[2] == v->ne[1] && gamma->ne[3] == v->ne[2]);
+    GGML_ASSERT(state->type == GGML_TYPE_F32);
+    GGML_ASSERT(ggml_nelements(state) == n * v->ne[1] * v->ne[1] * v->ne[2]);
+
+    struct ggml_tensor * result = ggml_new_tensor_1d(ctx, GGML_TYPE_F32,
+            ggml_nelements(v) + ggml_nelements(state));
+    result->op = GGML_OP_TARDITS_SCAN_CD;
+    ggml_set_op_params_i32(result, 0, level);
+    result->src[0] = v;
+    result->src[1] = k;
+    result->src[2] = q;
+    result->src[3] = gamma;
+    result->src[4] = state;
     return result;
 }
 

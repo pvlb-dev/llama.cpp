@@ -608,6 +608,7 @@ extern "C" {
 
         GGML_OP_TARDITS_SCAN,
         GGML_OP_CD_MUL,
+        GGML_OP_TARDITS_SCAN_CD,
 
         GGML_OP_COUNT,
     };
@@ -2667,6 +2668,20 @@ extern "C" {
             struct ggml_tensor  * gamma_r,
             struct ggml_tensor  * gamma_i,
             struct ggml_tensor  * state);
+
+    // Fused hypercomplex RAT recurrence for level >= 2 (one node):
+    //   S_t = cd_mul(S_{t-1}, gamma) + cd_mul(v_t, conj(k_t))
+    //   out_t = scale * sum_k cd_mul(S_t, q_t)
+    // v/k/q: [n, hs, H, T]; gamma: [n, hs, hs, H]; state: [n*hs*hs*H, 1].
+    // Result is 1-D: nelements(v) outputs followed by nelements(state) new states.
+    GGML_API struct ggml_tensor * ggml_tardits_scan_cd(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * v,
+            struct ggml_tensor  * k,
+            struct ggml_tensor  * q,
+            struct ggml_tensor  * gamma,
+            struct ggml_tensor  * state,
+                        int         level);
 
     // Cayley-Dickson elementwise product: ne0 = n = 2^level real components per
     // hypercomplex element (interleaved [re_0, im_0, re_1, im_1, ...]).

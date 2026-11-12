@@ -28,7 +28,8 @@ Research tree (read-only): [`lina.md`](lina.md).
 | `tardits` arch (RAT) | **M2 done**: recurrent state via `llama_memory_recurrent`, fused `ggml_tardits_scan`; prefill parity **3.3e-6**, greedy exact, generates text |
 | `tardits-hyper` arch (HyperFormer) | **M3 done** (level 1): attention + KV cache, GyRoPE, folded real out_proj, SAIL; parity 1.9e-6 |
 | `tardits-hyper` levels 2-4 | **M4a done**: `ggml_cd_mul` op, probe-derived spread matrices, interleaved component layout; quaternion **5.1e-7**, octonion **5.4e-7**, sedenion **3.3e-7** (single-step) and ~4-7e-7 prefill-44, greedy exact, all generate |
-| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (10 checks: single-step + prefill-44 for RAT, hyper level 1, quaternion, octonion, sedenion); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
+| `tardits` (RAT) levels 2-4 | **M4b done**: fused `ggml_tardits_scan_cd` (bilinear ingest + decay + recall, one node); quaternion **1.6e-6**, octonion **8.3e-7**, sedenion **5.5e-7**, prefill-44 ~5-13e-7, greedy exact, all generate |
+| Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (**16 checks**: single-step + prefill-44 for RAT and HyperFormer at levels 1-4); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
@@ -70,9 +71,10 @@ greedy chains exact, both families generate via stock `llama-completion`.
 **M4 - levels 2-4. Partially done (M4a, HyperFormer).** `ggml_cd_mul` (CPU f32, levels 1-4)
 plus probe-derived real spread matrices for every hypercomplex linear; interleaved component
 layout per channel; GyRoPE generalised to n components; HyperRMSNorm uses the same
-rms_norm/sqrt(2) trick. Levels 2-4 parity all ~3-7e-7 with exact greedy. Remaining (M4b):
-RAT levels 2-4 (hypercomplex state/gamma/ingest/recall need a bilinear outer-product op and a
-level-aware scan) and a true CTest fixture (#6).
+rms_norm/sqrt(2) trick. Levels 2-4 parity all ~3-7e-7 with exact greedy. **M4b (RAT levels 2-4) is also done**: the recurrence/ingest/recall are bilinear, so one fused
+`ggml_tardits_scan_cd` node does decay + ingest + recall for a whole token block (level in op
+params, gamma `[n,hs_v,hs_k,H]`, state `[n*hs*hs*H]` per sequence). Level-1 `ggml_tardits_scan`
+is untouched. Remaining: a true CTest fixture that generates a tiny GGUF in the build tree (#6).
 
 **M5 - Android.** Cross-build the fork (NDK r28c, arm64), run as the local `llama-server`
 behind WhaleDroid's provider; quant policy measured, not assumed ([`android.md`](android.md)).

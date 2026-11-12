@@ -133,3 +133,22 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   sed 3.278e-07 / 3.874e-07; all greedy chains exact; level-1 RAT/hyper regression unchanged;
   all five GGUFs generate via `llama-completion`. `check_parity.sh` 10/10 PASS.
 - **Rollback:** revert this commit; `models/` GGUFs/checkpoints are gitignored.
+
+## 2026-11-12T20:58Z - M4b: RAT levels 2-4 in llama.cpp
+
+- **Changed:**
+  - new `ggml_tardits_scan_cd` op: fused hypercomplex RAT step for a whole token block
+    (`S_t = cd_mul(S,gamma) + cd_mul(v,conj(k))`, `out = scale*sum_k cd_mul(S,q)`), level in
+    op params, gamma `[n,hs_v,hs_k,H]`, state `[n*hs*hs*H]`; the level-1 scan op is untouched.
+  - graph: level >= 2 branch now serves both families (RAT: recurrent scan; HyperFormer:
+    GyRoPE + attention); loader loads `attn_gamma` for RAT and rope params for hyper.
+  - converter: level >= 2 conversion moved to `tardits2gguf/src/tardits2gguf/convert_hc.py`
+    (shared layout for both families, gamma vs rope); main dispatch now routes every level >= 2
+    checkpoint there (both arch strings).
+  - fixtures/regression: random-init RAT level 2-4 fixtures + goldens; `check_parity.sh` now runs
+    16 checks.
+- **Verified:** ratquat 1.587e-06 / 1.311e-06, ratoct 8.345e-07 / 8.941e-07, ratsed
+  5.513e-07 / 5.215e-07 (single-step / prefill-44), greedy chains exact; level-1 RAT/hyper
+  regression unchanged (16/16 PASS); all three RAT CD GGUFs generate via `llama-completion`
+  (random-init, so gibberish is expected).
+- **Rollback:** revert this commit; `models/` GGUFs/checkpoints are gitignored.
