@@ -1,0 +1,65 @@
+# Colab training pipeline (dsh-colab)
+
+Training a real hypercomplex checkpoint happens on Colab, not on t14. The proven workflow is
+the ops/t14 [[Colab Quickstart]]: session + one Drive consent, bundle/upload, attached long
+exec, per-unit evidence on Drive, stop the session at the end. This file is the project
+instantiation.
+
+## Scripts (`tardits2gguf/colab/`)
+
+| file | purpose |
+|---|---|
+| `prepare_tokens.py` | stream FineWeb, tokenize with a HF tokenizer into a flat uint16 `.npy` (+ manifest json) |
+| `train_hyper.py` | self-contained training loop: HyperFormer (any CD level), AdamW, warmup+cosine, grad clip, Drive checkpoint every N seconds, periodic greedy samples, jsonl log |
+| `run_remote.py` | orchestrator: tokenize if `TOKENS_FILE` is missing, then train; all params via env vars |
+
+`TOKENS`, `LEVEL`, `N_EMBD`, `N_HEAD`, `N_LAYER`, `BLOCK`, `BATCH`, `LR`, `MAX_TOKENS`,
+`OUT_DIR`, `TOKENS_FILE`, `TOKENIZER_ID`, `CKPT_EVERY_S`, `SAMPLE_EVERY_S` are read by
+`run_remote.py`; the kernel keeps env vars across execs, so pass the full set every time.
+
+## Drive layout
+
+```
+MyDrive/tardits/
+  runs/<run>/ckpt.pt         # model + optimizer + step + tokens_seen (atomic, resumable)
+  runs/<run>/train.jsonl     # one JSON per log event (loss, tok/s, ckpt, samples)
+  runs/<run>/samples.txt     # greedy sample every SAMPLE_EVERY_S seconds
+  runs/<run>/manifest.json   # model config, params, tokenizer, tokens
+  runs/<run>/DONE            # written when MAX_TOKENS is reached
+```
+
+`ckpt.pt` is the only thing needed to convert later: `--tokenizer-dir build/tokenizers/smollm2`
+for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (gitignored).
+
+## Current run (2026-11-12): `hyper-l2-smollm2-e1`
+
+- HyperFormer level 2 (quaternion), C=160, H=8 (hs=20), 6 layers, block 512, batch 12,
+  lr 6e-4 warmup 400 steps, 49.36M params, 200M token corpus (FineWeb `sample-10BT`,
+  SmolLM2 tokenizer vocab 49152), 300M token budget.
+- T4: ~7.0k tok/s in fp32; loss 10.5 -> 8.2 in the first 0.5M tokens.
+- Long run is attached in a `colab exec` (keeps the VM alive); checkpoint every 15 min means a
+  reclaimed VM loses at most that window.
+
+## Collect + verify
+
+```bash
+# download runs/<run>/ckpt.pt -> models/tardits/hyper_l2_smollm2_e1.pt
+cd tardits2gguf && uv run python -m tardits2gguf.convert \
+  --ckpt ../models/tardits/hyper_l2_smollm2_e1.pt \
+  --tokenizer-dir ../build/tokenizers/smollm2 \
+  -o ../models/tardits/hyper_l2_smollm2_e1.gguf
+# numeric check: full-window forward in Python vs llama.cpp KV-cached prefill
+uv run python tools/check_trained.py --ckpt ... --tokenizer-dir ... --gguf ...
+# and listen:
+../build/bin/llama-completion -m ../models/tardits/hyper_l2_smollm2_e1.gguf \
+  -p "The quick brown fox" -n 40 --temp 0.8
+```
+
+## Gotchas
+
+- `colab_drive_auth` is the one human click; it is idempotent and only needed once per VM.
+- While a long `colab exec` is attached, `colab_ls` on a kernel path can time out (`cli_timeout`)
+  - read Drive paths instead; the run dir is written continuously.
+- The VM is idle-culled (~20 min) without an attached exec; training must run attached.
+- Unauthenticated HF downloads can stall; keep `TOKENS` modest or cache the token file so a
+  retry does not re-tokenize.
