@@ -442,6 +442,12 @@ def spread_hyperlinear(W: torch.Tensor, b: torch.Tensor, level: int) -> tuple[np
         lin.bias.copy_(b)
     lin.eval()
 
+    # Probe the LINEAR part only: with a non-zero bias every column would pick up
+    # the bias vector as well (and the graph adds the bias separately), which is
+    # invisible for zero-bias random fixtures but breaks trained checkpoints.
+    with torch.no_grad():
+        lin.bias.zero_()
+
     cols = []
     for i in range(in_f):
         for q in range(n):
@@ -452,9 +458,7 @@ def spread_hyperlinear(W: torch.Tensor, b: torch.Tensor, level: int) -> tuple[np
             cols.append(hc_interleaved(y[0, 0]).reshape(-1))
     M = np.stack(cols, axis=1)                                   # [out*n, in*n]
 
-    with torch.no_grad():
-        y0 = lin(torch.zeros(1, 1, in_f, hd, dtype=torch.complex64))
-    bias = hc_interleaved(y0[0, 0]).reshape(-1).astype(np.float32)
+    bias = hc_interleaved(b).reshape(-1).astype(np.float32)
     return M.astype(np.float32), bias
 
 
