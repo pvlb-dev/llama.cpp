@@ -81,6 +81,8 @@ def main() -> None:
     ap.add_argument("--ckpt-every-s", type=float, default=900)
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--sample-every-s", type=float, default=1800)
+    ap.add_argument("--model-every-s", type=float, default=1800,
+                    help="write an inference-only snapshot (model+config, ~200MB) this often")
     ap.add_argument("--vocab-size", type=int, default=0)
     ap.add_argument("--tokenizer-id", type=str, default="HuggingFaceTB/SmolLM2-135M")
     ap.add_argument("--prompt", type=str, default="The quick brown fox")
@@ -92,6 +94,7 @@ def main() -> None:
     os.makedirs(args.out_dir, exist_ok=True)
     log_path = os.path.join(args.out_dir, "train.jsonl")
     samples_path = os.path.join(args.out_dir, "samples.txt")
+    model_state_path = os.path.join(args.out_dir, "model_state.pt")
     ckpt_path = os.path.join(args.out_dir, "ckpt.pt")
 
     def log(rec: dict) -> None:
@@ -145,6 +148,7 @@ def main() -> None:
     steps_per_token_block = args.batch * args.block
     total_steps = max(1, args.max_tokens // steps_per_token_block)
     t_last_ckpt = time.time()
+    t_last_model = time.time()
     t_last_sample = time.time()
     t0 = time.time()
     tokens_at_start = tokens_seen
@@ -178,6 +182,13 @@ def main() -> None:
             log({"event": "ckpt", "step": step + 1, "tokens": tokens_seen,
                  "path": ckpt_path})
             t_last_ckpt = now
+
+        if now - t_last_model > args.model_every_s:
+            # inference-only snapshot: small enough to pull off Colab between crashes
+            save_ckpt(model_state_path, model, opt, step + 1, tokens_seen, cfg_dict)
+            log({"event": "model_snapshot", "step": step + 1, "tokens": tokens_seen,
+                 "path": model_state_path})
+            t_last_model = now
 
         if tokenizer is not None and now - t_last_sample > args.sample_every_s:
             model.eval()

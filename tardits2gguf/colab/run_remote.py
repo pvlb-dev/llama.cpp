@@ -41,6 +41,7 @@ cmd = [
     "--tokenizer-id", os.environ.get("TOKENIZER_ID", "HuggingFaceTB/SmolLM2-135M"),
     "--ckpt-every-s", os.environ.get("CKPT_EVERY_S", "900"),
     "--sample-every-s", os.environ.get("SAMPLE_EVERY_S", "1800"),
+    "--model-every-s", os.environ.get("MODEL_EVERY_S", "1800"),
 ]
 print("[run] " + " ".join(cmd), flush=True)
 subprocess.run(cmd, check=True)
