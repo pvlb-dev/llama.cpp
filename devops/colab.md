@@ -53,7 +53,12 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
   lost beyond that window. Tokenization is now cached on the VM (400 MB, 200M tokens), so
   re-attaches skip the ~10 min prep.
 - A full `ckpt.pt` (~813 MB) download can exceed the plugin transfer window while the VM is busy;
-  retry it between blocks (it worked from an idle VM) or accept the 15-min granularity.
+  retry it between blocks (an idle VM worked; so did a retry while training was attached).
+- **Harness-interrupted attached execs do not kill a detached trainer.** The run that survived the
+  night is `setsid`-detached (`/tmp/train.log`) with an attached monitor/heartbeat cell for VM
+  liveness; client drops/kernel restarts lose nothing while the VM stays up. Dense checkpoints are
+  the real protection: `CKPT_EVERY_S=300` (the 900s interval lost ~3.8M tokens per interrupted
+  block). Overnight it reached **step 17,880 / 109.85M tokens / loss 4.87** at ~4.7k tok/s.
 
 ## Collected checkpoints (local, gitignored)
 
@@ -61,6 +66,14 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
 |---|---|---|---|
 | `models/tardits/hyper_l2_smollm2_e1.pt` | 979 / 6.01M | 4.768e-06 | first words |
 | `models/tardits/hyper_l2_smollm2_e1_step1941.pt` | 1941 / 11.9M | 7.629e-06 | fluent-ish English |
+| `models/tardits/hyper_l2_smollm2_e1_110M.pt` | 17783 / 109.3M | 4.435e-05 | real English prose (loss 4.87) |
+
+Sample (110M tokens, `llama-completion -p "The most important thing" -n 60 --temp 0.8`):
+`" about the internet is the fact that is why the software is going to be a good idea of how
+the industry is being done, it is very important to know the need to improve the security and
+its overall job as the tool is used to reduce the costs of the data. When you get to"`
+and `-p "Once upon a time"`: `", you get to the point of your life, you get your time to get
+the job done. To make a job, you need to have your own knowledge. ..."`
 
 Sample (11.9M tokens, `llama-completion -p "The most important thing" -n 60 --temp 0.8`):
 `" that I have been going to do more to change my health in my life. I read the things I can do
@@ -74,8 +87,9 @@ bias in place, so every column carried the bias and the graph added it again. Ra
 initialise the bias to zero, so every earlier parity test was blind to it; the trained checkpoint
 exposed it (max_abs 13.0). Fix: zero `lin.bias` while probing and add the bias once. The full
 16-check suite still passes afterwards.
-- Long run is attached in a `colab exec` (keeps the VM alive); checkpoint every 15 min means a
-  reclaimed VM loses at most that window.
+- Long runs need an attached client (monitor/heartbeat cell) for VM liveness, but the trainer
+  itself should be `setsid`-detached so client interruptions do not stop it; checkpoint every
+  300s means a reclaimed VM loses at most that window.
 
 ## Collect + verify
 

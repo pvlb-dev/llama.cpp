@@ -214,3 +214,16 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   `timeout_s=28800` exec; the previous checkpoint (step 1941) is already collected locally and
   verified (7.629e-06 parity, samples in `devops/colab.md`).
 - Lesson recorded: long training cells must be attached; a returned exec leaves the VM cullable.
+
+## 2026-11-13T04:05Z - overnight run reached 110M tokens: real English through llama.cpp
+
+- Run survived the night after switching to a `setsid`-detached trainer + attached monitor cell and
+  `CKPT_EVERY_S=300` (the 900s interval had been losing ~3.8M tokens per interrupted block).
+- Drive: step 17,880 / **109.85M tokens** / loss **4.87** / ~4.7k tok/s (37% of the 300M budget).
+- Collected `ckpt.pt` (813 MB) -> `models/tardits/hyper_l2_smollm2_e1_110M.pt`; converted with the
+  SmolLM2 tokenizer -> `hyper_l2_smollm2_110M.gguf`; Python full-window forward vs llama.cpp
+  KV-cached prefill **4.435e-05** (PASS, <1e-4).
+- It speaks English now, e.g. `-p "The most important thing" --temp 0.8`:
+  `" about the internet is the fact that is why the software is going to be a good idea of how the
+  industry is being done, it is very important to know the need to improve the security ..."`
+- Stopped the spare idle session `m2-base` to save compute units; training continues toward 300M.

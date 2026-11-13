@@ -63,7 +63,14 @@ int main(int argc, char ** argv) {
         if (logits[i] > logits[arg_cpp]) arg_cpp = i;
         if (gold[i]   > gold[arg_gold]) arg_gold = i;
     }
+    if (argc > 4) {
+        FILE * of = fopen(argv[4], "wb");
+        if (of) { fwrite(logits, 4, n_vocab, of); fclose(of); }
+    }
+
     printf("ids %d  max_abs_diff=%.3e  argmax cpp=%d golden=%d\n", n, (double) max_abs, arg_cpp, arg_gold);
+    printf("cpp  first5: %.4f %.4f %.4f %.4f %.4f\n", logits[0], logits[1], logits[2], logits[3], logits[4]);
+    printf("gold first5: %.4f %.4f %.4f %.4f %.4f\n", gold[0], gold[1], gold[2], gold[3], gold[4]);
     printf(max_abs < 1e-4f && arg_cpp == arg_gold ? "PASS\n" : "FAIL\n");
     llama_batch_free(batch); llama_free(ctx); llama_model_free(model); llama_backend_free();
     return (max_abs < 1e-4f && arg_cpp == arg_gold) ? 0 : 1;

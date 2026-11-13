@@ -31,7 +31,7 @@ Research tree (read-only): [`lina.md`](lina.md).
 | `tardits` (RAT) levels 2-4 | **M4b done**: fused `ggml_tardits_scan_cd` (bilinear ingest + decay + recall, one node); quaternion **1.6e-6**, octonion **8.3e-7**, sedenion **5.5e-7**, prefill-44 ~5-13e-7, greedy exact, all generate |
 | Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (**16 checks**: single-step + prefill-44 for RAT and HyperFormer at levels 1-4); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
 | Tokenizers | **M4c done**: char-level RWKV default; BPE via `--tokenizer-dir` (SmolLM2 -> `tokenizer.ggml.pre = smollm`, vocab 49152); exact vs HF on 95/95 encode + 95/95 detok (`tools/check_tokenizer.py`); char GGUFs byte-identical |
-| Trained checkpoint | **working end to end**: `hyper-l2-smollm2-e1` (level 2, 49.36M params, SmolLM2 BPE, FineWeb). Step 979 / 6.01M tokens: 4.768e-06 parity; step 1941 / 11.9M tokens: **7.629e-06** parity and noticeably more fluent English. Run continues to 300M tokens (~6.5k tok/s T4; first VM was pruned at step 2600, resumed from the step-1941 checkpoint on tardits-train2 under an attached 8h exec). See [`colab.md`](colab.md). |
+| Trained checkpoint | **working end to end**: `hyper-l2-smollm2-e1` (level 2, 49.36M params, SmolLM2 BPE, FineWeb). Step 979 4.768e-06; step 1941 7.629e-06; **step 17783 / 109.3M tokens 4.435e-05** with real English prose (loss 4.87). The overnight run survived on a `setsid`-detached trainer + attached monitor, checkpointing every 300s; still baking to 300M (~4.7k tok/s T4). See [`colab.md`](colab.md). |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),
