@@ -44,7 +44,7 @@ library of *complex- and hypercomplex-valued* language models (Cayley-Dickson le
 S) plus **RAT**, a linear fast-weight attention with O(1) decode. The port has two tracks:
 
 1. **Conversion (Python, first):** checkpoint + YAML/vocab (or BPE tokenizer) -> GGUF with our
-   arch metadata and split real/imag tensors, for levels 1-4.
+   arch metadata and split real/imag tensors, for levels 1-7 (up to 128 real dims).
 2. **Runtime (C++/ggml, second):** two arch strings in this fork - `tardits` (recurrent, RAT)
    and `tardits-hyper` (attention, HyperFormer with GyRoPE and SAIL).
 
