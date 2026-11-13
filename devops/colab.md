@@ -67,6 +67,12 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
 | `models/tardits/hyper_l2_smollm2_e1.pt` | 979 / 6.01M | 4.768e-06 | first words |
 | `models/tardits/hyper_l2_smollm2_e1_step1941.pt` | 1941 / 11.9M | 7.629e-06 | fluent-ish English |
 | `models/tardits/hyper_l2_smollm2_e1_110M.pt` | 17783 / 109.3M | 4.435e-05 | real English prose (loss 4.87) |
+| `models/tardits/hyper_l2_smollm2_e1_146M.pt` | 23887 / 146.8M | 2.575e-05 | coherent English (loss 4.81) |
+
+Sample (146M tokens, `-p "The most important thing" -n 70 --temp 0.8`):
+`" about our experience is that they are not only a great team. They are our team's team and we
+are ready for the next 18 years. If you are looking for an experienced team, you will be able to
+find a team who is dedicated to coaching. ..."`
 
 Sample (110M tokens, `llama-completion -p "The most important thing" -n 60 --temp 0.8`):
 `" about the internet is the fact that is why the software is going to be a good idea of how

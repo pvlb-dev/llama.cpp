@@ -32,7 +32,7 @@ Research tree (read-only): [`lina.md`](lina.md).
 | Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (**16 checks**: single-step + prefill-44 for RAT and HyperFormer at levels 1-4); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
 | CD levels | **levels 1-7 run** (up to 128 real dims) for both families; level-7 random fixtures in the 20-check parity suite (hyper 1.1e-6, rat 6.0e-7) |
 | Tokenizers | **M4c done**: char-level RWKV default; BPE via `--tokenizer-dir` (SmolLM2 -> `tokenizer.ggml.pre = smollm`, vocab 49152); exact vs HF on 95/95 encode + 95/95 detok (`tools/check_tokenizer.py`); char GGUFs byte-identical |
-| Trained checkpoint | **working end to end**: `hyper-l2-smollm2-e1` (level 2, 49.36M params, SmolLM2 BPE, FineWeb). Step 979 4.768e-06; step 1941 7.629e-06; **step 17783 / 109.3M tokens 4.435e-05** with real English prose (loss 4.87). The overnight run survived on a `setsid`-detached trainer + attached monitor, checkpointing every 300s; still baking to 300M (~4.7k tok/s T4). See [`colab.md`](colab.md). |
+| Trained checkpoint | **working end to end**: `hyper-l2-smollm2-e1` (level 2, 49.36M params, SmolLM2 BPE, FineWeb). Steps 979 / 1941 / 17783 / 23887 -> parity 4.8e-6 / 7.6e-6 / 4.4e-5 / **2.6e-5**; the 146.8M-token snapshot (loss 4.81) produces coherent English. Run is `setsid`-detached + monitored, checkpointing every 300s, ETA to 300M ~10:35. See [`colab.md`](colab.md). |
 | Android | not started (M5) |
 
 Work state: [#1](https://git.pvlb.dev/ml-lab/llama.cpp/issues/1) (bootstrap, closed),

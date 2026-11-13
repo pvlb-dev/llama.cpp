@@ -242,3 +242,15 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   suite runs **20 checks, 20/20 PASS**. Level 7 (128D): hyper 1.132e-06 / 7.600e-07, rat
   5.960e-07 / 8.345e-07 (single-step / prefill-44), greedy chains exact.
 - The Colab training run kept baking in the background (110M-token checkpoint already speaks).
+
+## 2026-11-13T06:40Z - 146.8M-token snapshot: coherent English
+
+- Block 2 finished; subagent pulled the step-23887 / 146.8M-token checkpoint (813 MB, reassembled
+  from 7 split parts because the plugin transfer cap is 180s -> absolute-path + `split -b 120M`).
+- Converted with the SmolLM2 tokenizer: Python full-window forward vs llama.cpp KV-cached prefill
+  **2.575e-05** (PASS). Samples are now coherent, grammatical English:
+  `"The most important thing about our experience is that they are not only a great team. They are
+  our team's team and we are ready for the next 18 years. ..."`
+- Loss 4.81, 147.6M tokens, ~4.7k tok/s (thermal down from 5.45k); ETA to 300M ~10:35. Training
+  continues `setsid`-detached with an attached monitor; a heartbeat client keeps the VM alive
+  between blocks.
