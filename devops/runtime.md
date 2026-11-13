@@ -235,6 +235,13 @@ Everything else should be new files. Review `git diff upstream/master --stat` be
   n basis vectors per channel and stores the exact `[C*n, C*n]` matrix + `[C*n]` bias. This also
   caught the lm-head component order (Python flatten is per channel `[re_*.., im_*..]`, runtime is
   interleaved, so the lm-head columns are permuted at conversion).
+- **CD levels 1-7 (up to 128 real component dims) run.** The kernels are recursive, so the
+  only real cap was a handful of `level <= 4` sanity asserts (now `<= 7`). The converter builds
+  the spread matrix analytically (`einsum("oiq,pqr->oipr")` = exactly the module's own `w_mat`,
+  verified 1.5e-6) and the CD table vectorized by multiplying all basis pairs in one batched
+  recursion (level-7 table in 0.7 s). Level 7 = 128D is covered by random fixtures in the parity
+  suite for **both** families: hyper 1.1e-6 / 7.6e-7, rat 6.0e-7 / 8.3e-7 (single-step /
+  prefill-44), greedy exact. `tools/make_random_fixtures.py --goldens` regenerates them.
 - **Probe trap:** `spread_hyperlinear` must zero the module bias before probing the n basis
   vectors - otherwise every column picks up the bias vector and the graph adds the bias again.
   Random fixtures init the bias to zero so the bug is invisible there; the first trained

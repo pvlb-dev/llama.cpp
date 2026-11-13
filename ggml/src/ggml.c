@@ -6135,7 +6135,7 @@ struct ggml_tensor * ggml_tardits_scan_cd(
                     int         level) {
     GGML_ASSERT(v->type == GGML_TYPE_F32 && k->type == GGML_TYPE_F32 &&
                 q->type == GGML_TYPE_F32 && gamma->type == GGML_TYPE_F32);
-    GGML_ASSERT(level >= 2 && level <= 4);
+    GGML_ASSERT(level >= 2 && level <= 7); // 128 real dims; CD kernels are recursive
     GGML_ASSERT(ggml_are_same_shape(v, k) && ggml_are_same_shape(v, q));
     const int64_t n = 1 << level;
     GGML_ASSERT(v->ne[0] == n);
@@ -6165,7 +6165,7 @@ struct ggml_tensor * ggml_cd_mul(
                     int         level) {
     GGML_ASSERT(ggml_are_same_shape(a, b));
     GGML_ASSERT(a->type == GGML_TYPE_F32 && b->type == GGML_TYPE_F32);
-    GGML_ASSERT(level >= 1 && level <= 4);
+    GGML_ASSERT(level >= 1 && level <= 7); // 128 real dims
     GGML_ASSERT(a->ne[0] == (1 << level));
 
     struct ggml_tensor * result = ggml_dup_tensor(ctx, a);

@@ -227,3 +227,18 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   `" about the internet is the fact that is why the software is going to be a good idea of how the
   industry is being done, it is very important to know the need to improve the security ..."`
 - Stopped the spare idle session `m2-base` to save compute units; training continues toward 300M.
+
+## 2026-11-13T06:05Z - CD levels 1-7 (128D): "arbitrary dimensions" is real
+
+- Relaxed the `level <= 4` sanity asserts in `ggml_cd_mul`, `ggml_tardits_scan_cd` and the
+  arch hparams loader to level <= 7 (128 real component dims). Kernels are recursive, so this
+  was the only structural cap.
+- Converter: spread matrices are now analytic (`einsum("oiq,pqr->oipr")`, the module's own
+  `w_mat`, verified 1.5e-6 on trained weights) instead of an O(n^2)-forward probe; the CD table
+  is built vectorized from tardits' recursive product (level-7 table in 0.7 s). This also fixed
+  a latent level>=3 bug: the earlier `_cd_mul_py` used complex multiplication inside the CD
+  halves, which silently corrupted octonion tables (level 2 was unaffected).
+- `make_random_fixtures.py --goldens` now regenerates level 2-7 fixtures AND goldens; the parity
+  suite runs **20 checks, 20/20 PASS**. Level 7 (128D): hyper 1.132e-06 / 7.600e-07, rat
+  5.960e-07 / 8.345e-07 (single-step / prefill-44), greedy chains exact.
+- The Colab training run kept baking in the background (110M-token checkpoint already speaks).

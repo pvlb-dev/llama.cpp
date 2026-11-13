@@ -159,8 +159,9 @@ pairs. A channel holds n = 2^level reals in interleaved component order
 | `blocks.i.ln1/ln2`, `ln_f` | `blk.i.attn_norm/ffn_norm`, `output_norm` | `[C]` |
 | `lm_head.lin.weight` | `output.weight` | `[C*n,V]`, columns permuted to interleaved order |
 
-The spread matrices are **probed** from the reference module (n basis vectors per input channel);
-the checkpoint's multiplication convention is not textbook, so deriving them on paper is a trap.
+The spread matrices are built analytically from the CD table (`M = einsum("oiq,pqr->oipr")`, which
+is exactly the module's own `w_mat`), and the table itself is derived vectorized from tardits'
+recursive product. `level` can be 1-7 (up to 128 real dims); `hyper_dim = 2^(level-1)`.
 RAT levels 2-4 are not converted yet (M4b).
 
 ## Tokenizer

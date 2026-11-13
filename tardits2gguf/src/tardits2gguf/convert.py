@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 from dataclasses import dataclass
@@ -387,32 +388,42 @@ def _cd_conj_py(a: np.ndarray) -> np.ndarray:
 
 
 def _cd_mul_py(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Cayley-Dickson product on arrays with a trailing hd complex axis.
+
+    Must recurse through the halves: the lower-level product is again a CD product,
+    not plain complex multiplication (that only coincides at level <= 2, and getting
+    it wrong silently corrupts octonion tables).
+    """
     hd = a.shape[-1]
     if hd == 1:
         return a * b
     h = hd // 2
     a1, a2 = a[..., :h], a[..., h:]
     b1, b2 = b[..., :h], b[..., h:]
-    c1 = a1*b1 - _cd_conj_py(b2)*a2
-    c2 = b2*a1 + a2*_cd_conj_py(b1)
+    c1 = _cd_mul_py(a1, b1) - _cd_mul_py(_cd_conj_py(b2), a2)
+    c2 = _cd_mul_py(b2, a1) + _cd_mul_py(a2, _cd_conj_py(b1))
     return np.concatenate([c1, c2], axis=-1)
 
 
+@functools.lru_cache(maxsize=None)
 def cd_table(level: int) -> np.ndarray:
-    """T[p,q,r] with (a (x) b)_r = sum_pq T[p,q,r] a_p b_q, interleaved basis."""
-    hd = 2 ** (level - 1)
-    n = 2 * hd
-    T = np.zeros((n, n, n), dtype=np.float64)
+    """T[p,q,r] with (a (x) b)_r = sum_pq T[p,q,r] a_p b_q, interleaved basis.
+
+    Built vectorized: all n^2 basis pairs are multiplied in one batched call of the same
+    recursive CD product used by tardits, then written out in the interleaved real basis.
+    (Basis-pair-by-basis-pair or sign-composition builders were both slower or brittle at
+    level 3+; the batched recursion is exact by construction and takes ~0.1 s at level 7.)
+    """
+    n = 2 ** level
+    hd = n // 2
+    A = np.zeros((n, hd), dtype=np.complex128)
     for p in range(n):
-        ep = np.zeros(hd, dtype=np.complex128)
-        ep[p // 2] = 1.0 if p % 2 == 0 else 1j
-        for q in range(n):
-            eq = np.zeros(hd, dtype=np.complex128)
-            eq[q // 2] = 1.0 if q % 2 == 0 else 1j
-            prod = _cd_mul_py(ep, eq)
-            for k in range(hd):
-                T[p, q, 2*k    ] = prod[k].real
-                T[p, q, 2*k + 1] = prod[k].imag
+        A[p, p // 2] = 1.0 if p % 2 == 0 else 1j
+    prod = _cd_mul_py(A[:, None, :], A[None, :, :])          # [n, n, hd]
+    T = np.zeros((n, n, n), dtype=np.float64)
+    for k in range(hd):
+        T[:, :, 2*k]     = prod[:, :, k].real
+        T[:, :, 2*k + 1] = prod[:, :, k].imag
     return T
 
 
@@ -422,42 +433,22 @@ def hc_interleaved(W: torch.Tensor) -> np.ndarray:
 
 
 def spread_hyperlinear(W: torch.Tensor, b: torch.Tensor, level: int) -> tuple[np.ndarray, np.ndarray]:
-    """Real matrix for a level >= 2 HyperLinear, obtained by probing the reference module.
+    """Real [out*n, in*n] matrix + [out*n] bias for a level >= 2 HyperLinear.
 
-    The module is real-linear in its input hypercomplex components, so feeding the
-    n basis vectors per input channel gives the exact matrix. Probing (rather than
-    re-deriving the CD sign table) guarantees the convention matches the trained
-    checkpoint - the module's multiplication order is not the textbook one.
-    W: [out, in, hd] complex, b: [out, hd] complex. Returns [out*n, in*n] and [out*n].
+    The module computes y = cd_mul(x, W) (input on the left, weight on the right), so
+        y[o,r] = sum_{i,p,q} x[i,p] W[o,i,q] T[p,q,r]
+    with the CD table T[p,q,r]. The module's own spread matrix is exactly
+        M[o*n+r, i*n+p] = sum_q W[o,i,q] T[p,q,r] = einsum("oiq,pqr->oipr")
+    (verified against the module: 1.5e-6, and the old one-basis-at-a-time probe gave the
+    same matrix, just O(n^2) forwards). Analytic here, so even level 7 costs ~1 s.
+
+    W: [out, in, hd] complex, b: [out, hd] complex -> M: [out*n, in*n], bias [out*n].
     """
-    from tardits.modules.core import HyperLinear
-
-    hd = 2 ** (level - 1)
-    n = 2 * hd
-    out_f, in_f = W.shape[0], W.shape[1]
-
-    lin = HyperLinear(in_f, out_f, level=level, bias=True)
-    with torch.no_grad():
-        lin.weight.copy_(W)
-        lin.bias.copy_(b)
-    lin.eval()
-
-    # Probe the LINEAR part only: with a non-zero bias every column would pick up
-    # the bias vector as well (and the graph adds the bias separately), which is
-    # invisible for zero-bias random fixtures but breaks trained checkpoints.
-    with torch.no_grad():
-        lin.bias.zero_()
-
-    cols = []
-    for i in range(in_f):
-        for q in range(n):
-            x = torch.zeros(1, 1, in_f, hd, dtype=torch.complex64)
-            x[0, 0, i, q // 2] = 1.0 if q % 2 == 0 else 1j
-            with torch.no_grad():
-                y = lin(x)
-            cols.append(hc_interleaved(y[0, 0]).reshape(-1))
-    M = np.stack(cols, axis=1)                                   # [out*n, in*n]
-
+    n = 2 ** level
+    wi = hc_interleaved(W).astype(np.float64)                 # [out, in, n] interleaved reals
+    T = cd_table(level)                                       # [n, n, n] = [p,q,r]
+    g = np.einsum("oiq,pqr->oipr", wi, T)                     # [out, in, p, r]
+    M = g.transpose(0, 3, 1, 2).reshape(W.shape[0]*n, W.shape[1]*n)
     bias = hc_interleaved(b).reshape(-1).astype(np.float32)
     return M.astype(np.float32), bias
 

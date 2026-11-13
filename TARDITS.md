@@ -23,7 +23,8 @@ decode. The port targets the two models that matter: **HyperFormer** (`hyper`) a
 octonion, sedenion).** `tardits` (recurrent) and `tardits-hyper` (attention) match PyTorch to
 ~3-13e-7 on a 44-token prefill, and stock `llama-completion` generates text from all of them.
 A **real trained quaternion model** (SmolLM2 tokenizer, trained on Colab) now converts and
-speaks through llama.cpp at 4.8e-6 parity. Next: let the training run finish, then Android.
+speaks through llama.cpp, and the CD path scales to **128 real dimensions** (level 7) with
+10^-6 parity for both families. Next: let the training run finish, then Android.
 
 | Family | `arch` | Plan |
 |---|---|---|

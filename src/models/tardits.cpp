@@ -40,7 +40,7 @@ void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {
     level     = (int32_t) level_;
     hyper_dim = (int32_t) hyper_dim_;
 
-    GGML_ASSERT(level >= 1 && level <= 4);
+    GGML_ASSERT(level >= 1 && level <= 7); // 128 real dims
     GGML_ASSERT(arch_family == "rat" || arch_family == "hyper");
     GGML_ASSERT(hyper_dim == (1 << (level - 1)));
 
