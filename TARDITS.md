@@ -22,9 +22,10 @@ decode. The port targets the two models that matter: **HyperFormer** (`hyper`) a
 **M2-M4: RAT and HyperFormer all run in llama.cpp, at every CD level (complex, quaternion,
 octonion, sedenion).** `tardits` (recurrent) and `tardits-hyper` (attention) match PyTorch to
 ~3-13e-7 on a 44-token prefill, and stock `llama-completion` generates text from all of them.
-A **real trained quaternion model** (SmolLM2 tokenizer, trained on Colab) now converts and
-speaks through llama.cpp, and the CD path scales to **128 real dimensions** (level 7) with
-10^-6 parity for both families. Next: let the training run finish, then Android.
+A **real trained quaternion model** (SmolLM2 tokenizer, 49.4M params, trained to 300M tokens on
+Colab) converts and speaks grammatical English through llama.cpp at 1.9e-5 parity, and the CD
+path scales to **128 real dimensions** (level 7) with 10^-6 parity for both families.
+Next: upstream/Android.
 
 | Family | `arch` | Plan |
 |---|---|---|

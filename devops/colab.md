@@ -40,6 +40,14 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
   (13.4M tokens). First word-level samples around step 1300; the first collected checkpoint
   (step 979) already converts and speaks through `llama-completion` (4.8e-6 parity).
 
+## Final run result (2026-11-13)
+
+`DONE`: **step 48,828 / 299,999,232 tokens / loss 4.55** (16h48m wall, ~4.75k tok/s average,
+1.5 epochs of the 200M-token corpus, LR cosine to 6e-5). Final checkpoint sha256
+`4b6168d9...` (813,419,375 B, verified), converted GGUF 308 MB with the SmolLM2 BPE tokenizer;
+Python full-window forward vs llama.cpp KV-cached prefill **1.907e-05** (PASS).
+Loss trend: 16.4M 5.39 / 90M 5.03 / 163.8M 4.54 / 238M 4.38 / 262M 4.36 / 299.9M 4.55.
+
 ## Run history
 
 - 1st run (`tardits-train`): healthy to step 2600 / 15.97M tokens (loss 5.6), then the VM was
@@ -68,6 +76,17 @@ for the SmolLM2 tokenizer. Local checkpoint copy: `models/tardits/<run>.pt` (git
 | `models/tardits/hyper_l2_smollm2_e1_step1941.pt` | 1941 / 11.9M | 7.629e-06 | fluent-ish English |
 | `models/tardits/hyper_l2_smollm2_e1_110M.pt` | 17783 / 109.3M | 4.435e-05 | real English prose (loss 4.87) |
 | `models/tardits/hyper_l2_smollm2_e1_146M.pt` | 23887 / 146.8M | 2.575e-05 | coherent English (loss 4.81) |
+| `models/tardits/hyper_l2_smollm2_e1_final.pt` | 48828 / 300.0M | 1.907e-05 | **final**: grammatical English, loss 4.55 |
+
+Sample (300M final, `-p "The most important thing" -n 70 --temp 0.8`):
+`" about your life is to have a positive or negative impact on your health and wellbeing. This is
+a way to take your own stress-free and healthy lifestyle. You can also help with your
+health-related health and safety concerns. ..."`
+and `-p "The future of artificial intelligence"`: `" is to be a key player in the future of science
+as a leader in the field of technology. What are the main challenges in science and technology?
+..."`
+Honest note: samples oscillate; the 260-300M window is best, some greedy samples still loop
+("a bit of a bit of a bit ..."). Converted GGUF: `models/tardits/hyper_l2_smollm2_final.gguf`.
 
 Sample (146M tokens, `-p "The most important thing" -n 70 --temp 0.8`):
 `" about our experience is that they are not only a great team. They are our team's team and we

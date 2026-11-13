@@ -254,3 +254,18 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - Loss 4.81, 147.6M tokens, ~4.7k tok/s (thermal down from 5.45k); ETA to 300M ~10:35. Training
   continues `setsid`-detached with an attached monitor; a heartbeat client keeps the VM alive
   between blocks.
+
+## 2026-11-13T15:10Z - FINAL: 300M-token quaternion model done and speaking
+
+- Run `hyper-l2-smollm2-e1` finished: **step 48,828 / 299,999,232 tokens / loss 4.55** after
+  16h48m on the T4 (4.75k tok/s avg; 1.5 epochs of the 200M-token FineWeb corpus; final LR 6e-5).
+- Final checkpoint (813,419,375 B, sha256 `4b6168d9...`) downloaded via the split-120M + reassemble
+  recipe, converted with the SmolLM2 BPE tokenizer -> `models/tardits/hyper_l2_smollm2_final.gguf`
+  (308 MB). Python full-window forward vs llama.cpp KV-cached prefill **1.907e-05** (PASS).
+- Speaks grammatical English, e.g. `-p "The most important thing" --temp 0.8`: " about your life is
+  to have a positive or negative impact on your health and wellbeing..."; `-p "The future of
+  artificial intelligence"`: " is to be a key player in the future of science as a leader in the
+  field of technology...". Honest: quality oscillates, best window 260-300M, some samples loop.
+- Ops lessons recorded: one agent per VM (two attached clients queue each other); heartbeats must
+  yield the kernel for checkpoint collection; 180s transfer cap -> split the ckpt.
+- Colab session stopped after collection.
