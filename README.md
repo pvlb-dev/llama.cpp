@@ -28,6 +28,9 @@ What is in here on top of upstream:
 - **Parity-tested**: logits match the PyTorch reference from the `step`/recurrence path to
   ~1e-6-1e-5, with the drift of the training scan documented. A real trained quaternion model
   speaks through it.
+- **Quantization-aware**: `llama-quantize` understands the split complex planes; the RAT decay
+  (`attn_gamma`) stays F32 by design, because the scan kernel reads it as raw floats and 4-bit
+  decay was the one thing that measurably broke the recurrence.
 
 The goal is to make these models shareable as GGUF and runnable on consumer hardware and phones.
 The TARDITS-native story, commands and honest results are in [`TARDITS.md`](TARDITS.md); the

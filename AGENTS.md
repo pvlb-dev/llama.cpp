@@ -90,7 +90,9 @@ before picking work.
 | the C++ runtime: arch registration, graph, complex ops, RAT state, parity tests | [`AGENTS.d/runtime.md`](AGENTS.d/runtime.md) |
 | the Python converter env, `tardits2gguf/`, uv, torch/gguf versions | [`AGENTS.d/gguf-bridge.md`](AGENTS.d/gguf-bridge.md) |
 | building, cmake flags, tests, toolchain, CPU/backend notes | [`AGENTS.d/build.md`](AGENTS.d/build.md) |
-| Android: NDK cross-build, `llama-server` on device, WhaleDroid integration, quant | [`AGENTS.d/android.md`](AGENTS.d/android.md) |
+| Android: Tesseract mobile app first (NDK, CPU arm64, HF model selector), WhaleDroid second | [`AGENTS.d/mobile-tesseract.md`](AGENTS.d/mobile-tesseract.md), [`AGENTS.d/android.md`](AGENTS.d/android.md) |
+| quantization (Q4_0/Q8_0/F16, complex planes, gamma F32 policy, model matrix) | [`AGENTS.d/quantization.md`](AGENTS.d/quantization.md) |
+| upstream PR stack: CPU-only order, framing, per-PR checklist, risks | [`AGENTS.d/upstream-pr.md`](AGENTS.d/upstream-pr.md) |
 | training a checkpoint on Colab (dsh-colab, FineWeb, SmolLM2 tokenizer, Drive runs) | [`AGENTS.d/colab.md`](AGENTS.d/colab.md) |
 | WereRAT/Tesseract (`tesseract` arch, hijacked SmolLM2 embedding/head, latent distillation) | [`AGENTS.d/wereat.md`](AGENTS.d/wereat.md) |
 | learning/reading C++, debugging (gdb, sanitizers), ggml layout traps | [`AGENTS.d/cxx.md`](AGENTS.d/cxx.md) |
