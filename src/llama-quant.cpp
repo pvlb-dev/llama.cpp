@@ -311,6 +311,16 @@ static bool tensor_allows_quantization(const llama_model_quantize_params * param
     // This used to be a regex, but <regex> has an extreme cost to compile times.
     bool quantize = name.rfind("weight") == name.size() - 6; // ends with 'weight'?
 
+    // TARDITS/Tesseract store complex weights as split planes: "...weight.real" / "...weight.imag".
+    // Treat them as matrix weights, except attn_gamma (the RAT scan reads it as raw F32 data).
+    const bool tt_plane = name.size() > 12 &&
+        (name.compare(name.size() - 12, 12, ".weight.real") == 0 ||
+         name.compare(name.size() - 12, 12, ".weight.imag") == 0);
+    if (tt_plane && name.find("attn_gamma") != std::string::npos) {
+        return false;
+    }
+    quantize = quantize || tt_plane;
+
     // do not quantize norm tensors
     quantize &= name.find("_norm.weight") == std::string::npos;
 
