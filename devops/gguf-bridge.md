@@ -122,7 +122,7 @@ Ordering rules (the most likely silent-divergence bug, inventory 4.1):
 
 | Key | Type | Value |
 |---|---|---|
-| `general.architecture` | string | `tardits` (RAT/recurrent families) or `tardits-hyper` (attention families): the arch string selects the memory layout, so it is part of the format contract |
+| `general.architecture` | string | `tardits` (RAT/recurrent families), `tardits-hyper` (attention families) or `tesseract` (WereRAT: RAT trunk with teacher-borrowed E/head + real bridge, see [`wereat.md`](wereat.md)): the arch string selects the memory layout, so it is part of the format contract |
 | `general.name` | string | `tardits-<arch>-l<level>-<C>x<L>` |
 | `tardits.arch` | string | `real` / `hyper` / `rat` (must agree with the arch string: `hyper` -> `tardits-hyper`) |
 | `tardits.level` | u32 | 0 for real, 1..4 for hypercomplex |

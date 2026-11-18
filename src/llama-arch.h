@@ -185,6 +185,7 @@ enum llm_arch {
     LLM_ARCH_RICURSIVE,
     LLM_ARCH_TARDITS,
     LLM_ARCH_TARDITS_HYPER,
+    LLM_ARCH_TESSERACT,
 
     LLM_ARCH_UNKNOWN,
 };
@@ -897,6 +898,9 @@ enum llm_tensor {
     LLM_TENSOR_ATTN_GAMMA,
     LLM_TENSOR_ROPE_THETA,
     LLM_TENSOR_ROPE_AXIS,
+    // tesseract / WereRAT: real bridge between the teacher embedding/head and the complex trunk
+    LLM_TENSOR_BRIDGE_IN,
+    LLM_TENSOR_BRIDGE_OUT,
 };
 
 

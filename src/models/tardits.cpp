@@ -44,6 +44,20 @@ void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {
     GGML_ASSERT(arch_family == "rat" || arch_family == "hyper");
     GGML_ASSERT(hyper_dim == (1 << (level - 1)));
 
+    // tesseract / WereRAT: teacher-borrowed embedding+head behind a real bridge
+    std::string bridge_kind;
+    if (ml.get_key("tardits.bridge", bridge_kind, false)) {
+        GGML_ASSERT(bridge_kind == "real" && "tesseract: only the real bridge is supported");
+        hijack = true;
+        uint32_t td = 0;
+        ml.get_key("tardits.teacher_d", td, true);
+        teacher_d = (int32_t) td;
+        ml.get_key("tardits.head_norm", head_norm, false);
+        ml.get_key("tardits.teacher_norm_eps", teacher_norm_eps, false);
+        GGML_ASSERT(level == 1 && arch_family == "rat");
+        GGML_ASSERT(teacher_d > 0);
+    }
+
     const uint32_t hs = hparams.n_embd / hparams.n_head();
     const uint32_t n  = 1u << level;
 
@@ -73,6 +87,52 @@ void llama_model_tardits::load_arch_tensors(llama_model_loader & ml) {
     const int64_t n  = 1ll << level;
     const bool is_rat = arch_family == "rat";
     const bool hc     = level >= 2;
+
+    if (hijack) {
+        // tesseract / WereRAT: frozen teacher E + real bridge around a level-1 complex RAT trunk
+        hijack_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {teacher_d, n_vocab}, 0);
+        bridge_in_w = create_tensor(tn(LLM_TENSOR_BRIDGE_IN,  "weight"), {teacher_d, 2*n_embd}, 0);
+        bridge_in_b = create_tensor(tn(LLM_TENSOR_BRIDGE_IN,  "bias"),   {2*n_embd}, 0);
+        bridge_out_w = create_tensor(tn(LLM_TENSOR_BRIDGE_OUT, "weight"), {2*n_embd, teacher_d}, 0);
+        if (head_norm) {
+            bridge_norm_w = create_tensor(tn(LLM_TENSOR_BRIDGE_OUT, "norm"), {teacher_d}, 0);
+        }
+        output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), {n_embd}, 0);
+
+        layers_tt.resize(n_layer);
+        for (int i = 0; i < n_layer; ++i) {
+            auto & L = layers_tt[i];
+            L.attn_norm = create_tensor(tn(LLM_TENSOR_ATTN_NORM, "weight", i), {n_embd}, 0);
+            L.ffn_norm  = create_tensor(tn(LLM_TENSOR_FFN_NORM,  "weight", i), {n_embd}, 0);
+
+            struct proj_refs {
+                llm_tensor tensor;
+                ggml_tensor ** w_re;
+                ggml_tensor ** w_im;
+                ggml_tensor ** b_re;
+                ggml_tensor ** b_im;
+            };
+            const proj_refs projs[] = {
+                { LLM_TENSOR_ATTN_Q,   &L.q_w_re,    &L.q_w_im,    &L.q_b_re,    &L.q_b_im    },
+                { LLM_TENSOR_ATTN_K,   &L.k_w_re,    &L.k_w_im,    &L.k_b_re,    &L.k_b_im    },
+                { LLM_TENSOR_ATTN_V,   &L.v_w_re,    &L.v_w_im,    &L.v_b_re,    &L.v_b_im    },
+                { LLM_TENSOR_ATTN_OUT, &L.o_w_re,    &L.o_w_im,    &L.o_b_re,    &L.o_b_im    },
+                { LLM_TENSOR_FFN_GATE, &L.gate_w_re, &L.gate_w_im, &L.gate_b_re, &L.gate_b_im },
+                { LLM_TENSOR_FFN_UP,   &L.up_w_re,   &L.up_w_im,   &L.up_b_re,   &L.up_b_im   },
+                { LLM_TENSOR_FFN_DOWN, &L.down_w_re, &L.down_w_im, &L.down_b_re, &L.down_b_im },
+            };
+            for (const auto & p : projs) {
+                *p.w_re = create_tensor(tn(p.tensor, "weight.real", i), {n_embd, n_embd}, 0);
+                *p.w_im = create_tensor(tn(p.tensor, "weight.imag", i), {n_embd, n_embd}, 0);
+                *p.b_re = create_tensor(tn(p.tensor, "bias.real",   i), {n_embd}, 0);
+                *p.b_im = create_tensor(tn(p.tensor, "bias.imag",   i), {n_embd}, 0);
+            }
+            L.gamma_re = create_tensor(tn(LLM_TENSOR_ATTN_GAMMA, "weight.real", i), {hs*hs, n_head}, 0);
+            L.gamma_im = create_tensor(tn(LLM_TENSOR_ATTN_GAMMA, "weight.imag", i), {hs*hs, n_head}, 0);
+        }
+        (void) ml;
+        return;
+    }
 
     if (hc) {
         // level >= 2: single real tensors, hypercomplex components interleaved per channel,
@@ -185,10 +245,11 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
     const int64_t C       = hparams.n_embd;
     const int64_t H       = hparams.n_head();
     const int64_t hs      = C / H;
-    const int64_t n_vocab = m.output->ne[1];
+    const int64_t n_vocab = m.hijack ? m.hijack_embd->ne[1] : m.output->ne[1];
     const int64_t n_tok   = n_tokens;
 
-    const bool is_rat = model.arch == LLM_ARCH_TARDITS;
+    const bool hijack  = m.hijack;
+    const bool is_rat  = model.arch == LLM_ARCH_TARDITS || model.arch == LLM_ARCH_TESSERACT;
 
     // the recurrent path handles one sequence per graph for now
     if (is_rat) {
@@ -386,10 +447,30 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
     };
 
     // embeddings for all tokens
-    plane x = {
-        build_inp_embd(m.tok_embd),
-        ggml_get_rows(ctx0, m.tok_embd_im, res->get_inp_tokens()),
-    };
+    plane x;
+    if (hijack) {
+        // ids -> frozen teacher E -> real bridge -> deinterleaved {real, imag} complex planes
+        auto inp_tok = std::make_unique<llm_graph_input_tt_tokens>();
+        inp_tok->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tok);
+        ggml_set_input(inp_tok->tokens);
+        ggml_tensor * tok_ids = inp_tok->tokens;
+        res->add_input(std::move(inp_tok));
+
+        ggml_tensor * emb = ggml_get_rows(ctx0, m.hijack_embd, tok_ids);       // {teacher_d, T}
+        ggml_tensor * lat = ggml_add(ctx0,
+                ggml_mul_mat(ctx0, m.bridge_in_w, emb),                        // {2C, T}
+                m.bridge_in_b);
+        const size_t ts = ggml_element_size(lat);
+        ggml_tensor * re3 = ggml_view_3d(ctx0, lat, 1, C, n_tok, 2*ts, 2*C*ts, 0);
+        ggml_tensor * im3 = ggml_view_3d(ctx0, lat, 1, C, n_tok, 2*ts, 2*C*ts, ts);
+        x = { ggml_reshape_2d(ctx0, ggml_cont(ctx0, re3), C, n_tok),
+              ggml_reshape_2d(ctx0, ggml_cont(ctx0, im3), C, n_tok) };
+    } else {
+        x = {
+            build_inp_embd(m.tok_embd),
+            ggml_get_rows(ctx0, m.tok_embd_im, res->get_inp_tokens()),
+        };
+    }
 
     llm_graph_input_rs       * inp_rs   = is_rat ? build_rs_inp() : nullptr;
     llm_graph_input_attn_kv  * inp_attn = is_rat ? nullptr : build_attn_inp_kv();
@@ -509,14 +590,26 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
 
     const plane x_n = hyper_rms_norm(x, m.output_norm);
 
-    // output.weight is plane-major: [all real C rows, all imag C rows]
-    const size_t nbytes_c = ggml_element_size(m.output) * C;
-    ggml_tensor * w_re = ggml_view_2d(ctx0, m.output, C, n_vocab, m.output->nb[1], 0);
-    ggml_tensor * w_im = ggml_view_2d(ctx0, m.output, C, n_vocab, m.output->nb[1], nbytes_c);
+    ggml_tensor * logits;
+    if (hijack) {
+        // complex trunk -> plane-major real [real C, imag C] -> bridge readout -> tied teacher head
+        ggml_tensor * cat = ggml_concat(ctx0, x_n.first, x_n.second, 0);      // {2C, T}
+        ggml_tensor * z = ggml_mul_mat(ctx0, m.bridge_out_w, cat);            // {teacher_d, T}
+        if (m.head_norm) {
+            z = ggml_rms_norm(ctx0, z, m.teacher_norm_eps);
+            z = ggml_mul(ctx0, z, m.bridge_norm_w);
+        }
+        logits = ggml_mul_mat(ctx0, m.hijack_embd, z);                        // {V, T}
+    } else {
+        // output.weight is plane-major: [all real C rows, all imag C rows]
+        const size_t nbytes_c = ggml_element_size(m.output) * C;
+        ggml_tensor * w_re = ggml_view_2d(ctx0, m.output, C, n_vocab, m.output->nb[1], 0);
+        ggml_tensor * w_im = ggml_view_2d(ctx0, m.output, C, n_vocab, m.output->nb[1], nbytes_c);
 
-    ggml_tensor * logits = ggml_add(ctx0,
-            ggml_mul_mat(ctx0, w_re, x_n.first),
-            ggml_mul_mat(ctx0, w_im, x_n.second));
+        logits = ggml_add(ctx0,
+                ggml_mul_mat(ctx0, w_re, x_n.first),
+                ggml_mul_mat(ctx0, w_im, x_n.second));
+    }
 
     if (inp_out_ids) {
         logits = ggml_get_rows(ctx0, logits, inp_out_ids);

@@ -166,3 +166,4 @@ AGENTS.local.md
 
 # --- our uv project venv (nested; upstream ignores only the root .venv) ---
 /tardits2gguf/.venv/
+/.hf-cache/

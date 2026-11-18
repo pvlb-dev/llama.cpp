@@ -89,6 +89,7 @@ before picking work.
 | building, cmake flags, tests, toolchain, CPU/backend notes | [`devops/build.md`](devops/build.md) |
 | Android: NDK cross-build, `llama-server` on device, WhaleDroid integration, quant | [`devops/android.md`](devops/android.md) |
 | training a checkpoint on Colab (dsh-colab, FineWeb, SmolLM2 tokenizer, Drive runs) | [`devops/colab.md`](devops/colab.md) |
+| WereRAT/Tesseract (`tesseract` arch, hijacked SmolLM2 embedding/head, latent distillation) | [`devops/wereat.md`](devops/wereat.md) |
 | learning/reading C++, debugging (gdb, sanitizers), ggml layout traps | [`devops/cxx.md`](devops/cxx.md) |
 | issues, labels, input box, review flow, LOG format, definition of done | [`devops/workflow.md`](devops/workflow.md) |
 | current state, decisions, roadmap, open questions for Master | [`devops/state.md`](devops/state.md) |

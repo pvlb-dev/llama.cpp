@@ -3178,6 +3178,18 @@ struct llama_model_tardits : public llama_model_base {
 
     struct ggml_tensor * tok_embd_im = nullptr;
 
+    // tesseract / WereRAT: the trunk is a plain level-1 RAT, but embedding and head are
+    // the frozen teacher's (SmolLM2) and a real bridge maps teacher space <-> complex trunk.
+    bool hijack   = false;
+    bool head_norm = false;              // true => apply the teacher out_norm before the tied head
+    int32_t teacher_d = 0;
+    float teacher_norm_eps = 1e-5f;
+    struct ggml_tensor * hijack_embd = nullptr;   // teacher E, [teacher_d, n_vocab]
+    struct ggml_tensor * bridge_in_w = nullptr;   // [teacher_d, 2*n_embd]
+    struct ggml_tensor * bridge_in_b = nullptr;   // [2*n_embd]
+    struct ggml_tensor * bridge_out_w = nullptr;  // [2*n_embd, teacher_d] (plane-major input)
+    struct ggml_tensor * bridge_norm_w = nullptr; // [teacher_d] when head_norm
+
     std::vector<layer> layers_tt;
 
     std::string arch_family = "rat";

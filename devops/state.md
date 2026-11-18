@@ -31,7 +31,9 @@ Research tree (read-only): [`lina.md`](lina.md).
 | `tardits` (RAT) levels 2-4 | **M4b done**: fused `ggml_tardits_scan_cd` (bilinear ingest + decay + recall, one node); quaternion **1.6e-6**, octonion **8.3e-7**, sedenion **5.5e-7**, prefill-44 ~5-13e-7, greedy exact, all generate |
 | Parity harness | `tardits2gguf/tools/{tardits_parity,tardits_prefill}.cpp` + `check_parity.sh` (**16 checks**: single-step + prefill-44 for RAT and HyperFormer at levels 1-4); random fixtures via `make_random_fixtures.py`; goldens in `tardits2gguf/goldens/` |
 | CD levels | **levels 1-7 run** (up to 128 real dims) for both families; level-7 random fixtures in the 20-check parity suite (hyper 1.1e-6, rat 6.0e-7) |
+| WereRAT checkpoint | `models/wereat/tessa-step31500-infer.pt` (292 MB, step 31500, huggingface teacher SmolLM2-135M cached in `.hf-cache/`); GGUF `models/wereat/tessa-step31500.gguf` (402 MB f32) |
 | Tokenizers | **M4c done**: char-level RWKV default; BPE via `--tokenizer-dir` (SmolLM2 -> `tokenizer.ggml.pre = smollm`, vocab 49152); exact vs HF on 95/95 encode + 95/95 detok (`tools/check_tokenizer.py`); char GGUFs byte-identical |
+| WereRAT / Tesseract | **working**: `tesseract` arch loads the hijack step-31500 checkpoint (level-1 RAT trunk + SmolLM2 E/tied head + real bridge); parity **4/4** at 1.9e-5..2.6e-5 (step recurrence), tokenizer + generation OK, CPU 458 MB RSS / ~31 tok/s. See [`wereat.md`](wereat.md) |
 | Trained checkpoint | **done**: `hyper-l2-smollm2-e1` (level 2, 49.36M params, SmolLM2 BPE, FineWeb) finished at **step 48828 / 300.0M tokens / loss 4.55** (16h48m on a T4). Final checkpoint sha256 `4b6168d9...`, GGUF `models/tardits/hyper_l2_smollm2_final.gguf`; Python vs llama.cpp prefill **1.907e-05** (PASS); speaks grammatical English (samples in [`colab.md`](colab.md)). |
 | Android | not started (M5) |
 

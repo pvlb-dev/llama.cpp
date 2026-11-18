@@ -58,7 +58,8 @@ Modified upstream files (keep this list short): `src/llama-arch.h`, `src/llama-a
 from the synthetic fixture), `tests/CMakeLists.txt`, `.gitignore`, and (M2b, done)
 `ggml/include/ggml.h`, `ggml/src/ggml.c`, `ggml/src/ggml-cpu/{ops.h,ops.cpp,ggml-cpu.c}` for
 the fused `ggml_tardits_scan` (level 1 RAT), `ggml_tardits_scan_cd` (levels 2-4 RAT) and
-`ggml_cd_mul` ops.
+`ggml_cd_mul` ops. `tesseract` added `LLM_ARCH_TESSERACT`, two bridge tensor enums and explicit
+string-key `get_key` template instantiations in `src/llama-model-loader.cpp`.
 Not touched: `src/llama-model-saver.cpp` (save is disabled for `tardits` instead) and
 `src/llama-hparams.*` (state size is derived from the existing ssm fields).
 

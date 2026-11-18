@@ -269,3 +269,18 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - Ops lessons recorded: one agent per VM (two attached clients queue each other); heartbeats must
   yield the kernel for checkpoint collection; 180s transfer cap -> split the ckpt.
 - Colab session stopped after collection.
+
+## 2026-11-18T18:10Z - WereRAT/Tessa runs in llama.cpp (`tesseract` arch)
+
+- New arch `tesseract` for the hijack student: level-1 complex RAT trunk (768, 9L, 48 heads,
+  block 2048) + frozen SmolLM2-135M `E` (49152x576) and tied head, with a real bridge pair
+  (`in_proj` 576->1536 biased, `out_proj` 1536->576 unbiased); `loss.target=post_norm` so no
+  teacher out_norm. Trunk tensors keep the TARDITS plane layout, memory is recurrent.
+- Converter `tardits2gguf/convert_wereat.py` (teacher E upcast to f32, bridge kept explicit,
+  SmolLM2 BPE tokenizer) -> 402 MB f32 GGUF; new `tardits2gguf/tools/check_wereat.py`
+  rebuilds the PyTorch reference without importing hijack and runs the C++ parity harness.
+- Verified: **4/4 parity PASS** on prompts of 4-49 tokens (max_abs 1.9e-5 .. 2.6e-5, identical
+  argmax); scan-vs-step drift documented up to 1.9e-2 at T=49 (recurrence golden, LinA #23).
+  Tokenizer round trip OK; generation coherent; CPU 458 MB RSS, ~31 tok/s generation, load 135 ms.
+- Patch surface: `LLM_ARCH_TESSERACT` + two bridge tensors + explicit string-key `get_key`
+  instantiations in llama-model-loader.cpp. Limits: f32/no quant, n_seqs=1, CUDA scan fallback.
