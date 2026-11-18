@@ -10,8 +10,10 @@ The port targets **`hyper` (HyperFormer) and `rat` (RAT)**. `real` (RealGPT) is 
 "GPT from scratch" tutorial net; it is not a port target, only an optional sanity baseline.
 
 **This file is a map, not the manual.** The harness loads it as instructions and silently
-truncates past 65,536 bytes from the tail, so detail lives in the linked `devops/` files.
-New detail goes into a topic file plus a trigger row here, never inline.
+truncates past 65,536 bytes from the tail, so detail lives in the linked `AGENTS.d/` files.
+Those notes live in the private repository `agentic/llama.cpp`, cloned into the project tree as
+`AGENTS.d/` (gitignored here) - they are deliberately not part of what this project ships. New
+detail goes into a topic file plus a trigger row here, never inline.
 
 ## Orientation - t14btw (pvlb.dev)
 
@@ -27,13 +29,13 @@ store, and the house rules.
 - System-level changes on t14btw are recorded in `~/Deeps/LOG.md`.
 - Every issue is labeled at creation with `type/*`, `area/*` and `priority/*`; add
   `needs-operator` only for work only Master can do.
-- The project has an **input box**: `input/` at the root, symlinked to `devops/input/`.
+- The project has an **input box**: `input/` at the root, symlinked to `AGENTS.d/input/`.
   A change outside the project gets a `note` issue in `ops/t14`; a task needing a fresh
   context gets `NaNs` plus a handoff in the issue body.
 - A house-rule change updates both bootcamps in the same pass, or leaves a `bootcamp` issue.
 
 Rules below are project-specific and win over anything on that page. Upstream llama.cpp's
-own contributor guide is vendored at [`devops/reference/upstream-AGENTS.md`](devops/reference/upstream-AGENTS.md) -
+own contributor guide is vendored at [`AGENTS.d/reference/upstream-AGENTS.md`](AGENTS.d/reference/upstream-AGENTS.md) -
 it applies when touching upstream code (style, comment rules, "do not submit code you do not
 understand"), not to our private-fork workflow.
 
@@ -51,29 +53,29 @@ S) plus **RAT**, a linear fast-weight attention with O(1) decode. The port has t
 
 RAT and HyperFormer run at every CD level, complex through 128D (levels 1-7); a real trained
 quaternion model speaks through llama.cpp. Next: finish the training run, then Android.
-Live state, roadmap and open questions are in [`devops/state.md`](devops/state.md). Read it
+Live state, roadmap and open questions are in [`AGENTS.d/state.md`](AGENTS.d/state.md). Read it
 before picking work.
 
 ## The contract
 
-- **Precedence.** This file; then `devops/` topic files; then the T14 manual/bootcamp; then
+- **Precedence.** This file; then `AGENTS.d/` topic files; then the T14 manual/bootcamp; then
   upstream docs. When two disagree, the higher wins and the lower is fixed in the same pass.
 - **Fork discipline.** Never fight upstream: prefer new files and arch code over edits to
   upstream files, keep `git diff upstream/master --stat` reviewable, merge `upstream/master`
-  regularly ([`devops/upstream.md`](devops/upstream.md)). Never push to `upstream`; never
+  regularly ([`AGENTS.d/upstream.md`](AGENTS.d/upstream.md)). Never push to `upstream`; never
   force-push `master`.
 - **Evidence, not claims.** Every change is verified by a real command: build line, test
   name, `gguf-dump` output, parity max-abs-diff. Numeric parity needs a documented tolerance.
 - **Read the research tree, never write it.** RAT/hyper research, configs and checkpoints live
-  in `~/Projects/Deeps/LinA` (read-only) - [`devops/lina.md`](devops/lina.md).
+  in `~/Projects/Deeps/LinA` (read-only) - [`AGENTS.d/lina.md`](AGENTS.d/lina.md).
 - **Small steps.** One reviewable change at a time; C++ that does not build is not progress.
-- **Log it.** [`devops/state.md`](devops/state.md) for durable facts and decisions;
+- **Log it.** [`AGENTS.d/state.md`](AGENTS.d/state.md) for durable facts and decisions;
   [`LOG.md`](LOG.md) for the change record (commands and rollback).
 - **Issues are the work state.** Open/close the matching issue with the change; label at
-  creation ([`devops/workflow.md`](devops/workflow.md)).
+  creation ([`AGENTS.d/workflow.md`](AGENTS.d/workflow.md)).
 - **Signed and pushed.** `dsh <dsh@pvlb.dev>`, GPG-signed, conventional subject, pushed to
   `origin`. A commit that never left the box does not exist for Master
-  ([`devops/git.md`](devops/git.md)).
+  ([`AGENTS.d/git.md`](AGENTS.d/git.md)).
 - **No secrets, no big files.** No tokens or keys; no checkpoints, GGUF files or build trees
   in git (`*.pt`, `*.gguf`, `models/` are ignored).
 
@@ -81,22 +83,22 @@ before picking work.
 
 | If the task touches... | Read |
 |---|---|
-| repo topology, upstream sync, merge policy, pinned commits, our patch surface | [`devops/upstream.md`](devops/upstream.md) |
-| GGUF format, converter, tensor names, metadata, tokenizer mapping, `gguf-py` | [`devops/gguf-bridge.md`](devops/gguf-bridge.md) |
-| what TARDITS is, configs, checkpoints, invariants that must survive the port | [`devops/tardits.md`](devops/tardits.md) |
-| RAT research workspace: checkpoints, configs, findings (read-only) | [`devops/lina.md`](devops/lina.md) |
-| the C++ runtime: arch registration, graph, complex ops, RAT state, parity tests | [`devops/runtime.md`](devops/runtime.md) |
-| the Python converter env, `tardits2gguf/`, uv, torch/gguf versions | [`devops/gguf-bridge.md`](devops/gguf-bridge.md) |
-| building, cmake flags, tests, toolchain, CPU/backend notes | [`devops/build.md`](devops/build.md) |
-| Android: NDK cross-build, `llama-server` on device, WhaleDroid integration, quant | [`devops/android.md`](devops/android.md) |
-| training a checkpoint on Colab (dsh-colab, FineWeb, SmolLM2 tokenizer, Drive runs) | [`devops/colab.md`](devops/colab.md) |
-| WereRAT/Tesseract (`tesseract` arch, hijacked SmolLM2 embedding/head, latent distillation) | [`devops/wereat.md`](devops/wereat.md) |
-| learning/reading C++, debugging (gdb, sanitizers), ggml layout traps | [`devops/cxx.md`](devops/cxx.md) |
-| issues, labels, input box, review flow, LOG format, definition of done | [`devops/workflow.md`](devops/workflow.md) |
-| current state, decisions, roadmap, open questions for Master | [`devops/state.md`](devops/state.md) |
-| writing or altering upstream llama.cpp code (style, comments, skills) | [`devops/reference/upstream-AGENTS.md`](devops/reference/upstream-AGENTS.md), `skills/*/SKILL.md` |
-| identity, signing, remotes, bootstrap, the sandbox git quirk | [`devops/git.md`](devops/git.md) |
-| raw recon from 2026-11-11 (TARDITS inventory, upstream anatomy, LinA) | [`devops/research/`](devops/research/) |
+| repo topology, upstream sync, merge policy, pinned commits, our patch surface | [`AGENTS.d/upstream.md`](AGENTS.d/upstream.md) |
+| GGUF format, converter, tensor names, metadata, tokenizer mapping, `gguf-py` | [`AGENTS.d/gguf-bridge.md`](AGENTS.d/gguf-bridge.md) |
+| what TARDITS is, configs, checkpoints, invariants that must survive the port | [`AGENTS.d/tardits.md`](AGENTS.d/tardits.md) |
+| RAT research workspace: checkpoints, configs, findings (read-only) | [`AGENTS.d/lina.md`](AGENTS.d/lina.md) |
+| the C++ runtime: arch registration, graph, complex ops, RAT state, parity tests | [`AGENTS.d/runtime.md`](AGENTS.d/runtime.md) |
+| the Python converter env, `tardits2gguf/`, uv, torch/gguf versions | [`AGENTS.d/gguf-bridge.md`](AGENTS.d/gguf-bridge.md) |
+| building, cmake flags, tests, toolchain, CPU/backend notes | [`AGENTS.d/build.md`](AGENTS.d/build.md) |
+| Android: NDK cross-build, `llama-server` on device, WhaleDroid integration, quant | [`AGENTS.d/android.md`](AGENTS.d/android.md) |
+| training a checkpoint on Colab (dsh-colab, FineWeb, SmolLM2 tokenizer, Drive runs) | [`AGENTS.d/colab.md`](AGENTS.d/colab.md) |
+| WereRAT/Tesseract (`tesseract` arch, hijacked SmolLM2 embedding/head, latent distillation) | [`AGENTS.d/wereat.md`](AGENTS.d/wereat.md) |
+| learning/reading C++, debugging (gdb, sanitizers), ggml layout traps | [`AGENTS.d/cxx.md`](AGENTS.d/cxx.md) |
+| issues, labels, input box, review flow, LOG format, definition of done | [`AGENTS.d/workflow.md`](AGENTS.d/workflow.md) |
+| current state, decisions, roadmap, open questions for Master | [`AGENTS.d/state.md`](AGENTS.d/state.md) |
+| writing or altering upstream llama.cpp code (style, comments, skills) | [`AGENTS.d/reference/upstream-AGENTS.md`](AGENTS.d/reference/upstream-AGENTS.md), `skills/*/SKILL.md` |
+| identity, signing, remotes, bootstrap, the sandbox git quirk | [`AGENTS.d/git.md`](AGENTS.d/git.md) |
+| raw recon from 2026-11-11 (TARDITS inventory, upstream anatomy, LinA) | [`AGENTS.d/research/`](AGENTS.d/research/) |
 
 Fallbacks: [`LOG.md`](LOG.md) (change history), the
 [issue list](https://git.pvlb.dev/ml-lab/llama.cpp/issues), and `ml-lab/tardits` docs for
@@ -133,12 +135,12 @@ model truth.
 ## Session protocol
 
 1. Read this map and the trigger row; check the open issues; `git fetch upstream origin`,
-   `git status`; read [`devops/state.md`](devops/state.md).
+   `git status`; read [`AGENTS.d/state.md`](AGENTS.d/state.md).
 2. Make the smallest reversible change; build and test it.
 3. Numeric work: parity against the PyTorch reference from the `step` path, tolerance documented.
-4. Update `devops/state.md` when a durable fact changed; append to `LOG.md`.
+4. Update `AGENTS.d/state.md` when a durable fact changed; append to `LOG.md`.
 5. Commit signed as `dsh`, push `origin`, close the issue with the commit reference.
-6. New detail -> a `devops/` topic file plus a trigger row here, never inline.
+6. New detail -> a `AGENTS.d/` topic file plus a trigger row here, never inline.
 
 ## Repo layout (ours on top of the upstream tree)
 
@@ -146,9 +148,9 @@ model truth.
 AGENTS.md            this map
 TARDITS.md           human-facing pitch: what this fork adds, how to try it
 LOG.md               change log (newest last)
-devops/              our topic files + research/ (raw recon) + input/ (operator drop box)
-devops/reference/    vendored upstream AGENTS.md (refreshed on merge)
-input -> devops/input/   tracked symlink; contents gitignored
+AGENTS.d/              our topic files + research/ (raw recon) + input/ (operator drop box)
+AGENTS.d/reference/    vendored upstream AGENTS.md (refreshed on merge)
+input -> AGENTS.d/input/   tracked symlink; contents gitignored
 tardits2gguf/        our uv project: converter, goldens, parity scripts (Python 3.13)
 ...                  upstream llama.cpp tree (src/, ggml/, gguf-py/, conversion/, docs/, tests/)
 ```
@@ -156,5 +158,5 @@ tardits2gguf/        our uv project: converter, goldens, parity scripts (Python 
 ## House rule: keep this file small
 
 The harness feeds this file to the model as session instructions and silently truncates past
-65,536 bytes from the tail. New detail goes into a `devops/` topic file with a trigger row
+65,536 bytes from the tail. New detail goes into a `AGENTS.d/` topic file with a trigger row
 here, never inline. Target: under ~10 KB.

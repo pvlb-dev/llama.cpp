@@ -2,7 +2,7 @@
 
 One GGUF arch string ("tardits") carries all three families; `tardits.arch` selects the
 graph branch. Complex tensors are stored as split f32 `.real` / `.imag` planes, flattened to
-2-D where the math allows (see devops/gguf-bridge.md for the full mapping).
+2-D where the math allows (see AGENTS.d/gguf-bridge.md for the full mapping).
 
 Usage:
     uv run python -m tardits2gguf.convert \

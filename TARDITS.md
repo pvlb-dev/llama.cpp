@@ -33,14 +33,14 @@ Next: upstream/Android.
 | HyperFormer | `hyper` (level 1-4) | second: complex linears, GyRoPE (learned hypercomplex rotation), real-part attention, SAIL; level >= 2 needs the `cd_mul` kernel |
 | RealGPT | `real` | tutorial baseline, not a target (optional smoke test only) |
 
-Roadmap, decisions and open questions: [devops/state.md](devops/state.md). Project map for
+Roadmap, decisions and open questions: [AGENTS.d/state.md](AGENTS.d/state.md). Project map for
 agents: [AGENTS.md](AGENTS.md). Research tree (checkpoints, configs, findings):
-[devops/lina.md](devops/lina.md).
+[AGENTS.d/lina.md](AGENTS.d/lina.md).
 
 ## Trying it (once M1 lands)
 
 ```bash
-# build this fork CPU-only (verified: 13m13s on t14btw; docs: devops/build.md)
+# build this fork CPU-only (verified: 13m13s on t14btw; docs: AGENTS.d/build.md)
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF
 cmake --build build -j 6
 
@@ -61,9 +61,9 @@ uv run python ../gguf-py/gguf/scripts/gguf_dump.py ../models/tardits/rat45m.gguf
 ```
 
 The upstream tree is untouched by our docs; the fork's additions are `AGENTS.md`,
-`TARDITS.md`, `LOG.md`, `devops/`, `tardits2gguf/`.
+`TARDITS.md`, `LOG.md`, `AGENTS.d/`, `tardits2gguf/`.
 
 ## Upstream
 
 Pinned at `956591f4570aa6636895d90439892fef7c075b17` (2026-11-11), mirrored at
-`mirrors/llama.cpp`. Sync policy: [devops/upstream.md](devops/upstream.md).
+`mirrors/llama.cpp`. Sync policy: [AGENTS.d/upstream.md](AGENTS.d/upstream.md).

@@ -22,4 +22,4 @@ uv run python -m tardits2gguf.convert \
 ```
 
 The checkpoints, configs and vocabs are read from the read-only LinA research tree
-(`~/Projects/Deeps/LinA`); see `devops/lina.md` in the main repo.
+(`~/Projects/Deeps/LinA`); see `AGENTS.d/lina.md` in the main repo.

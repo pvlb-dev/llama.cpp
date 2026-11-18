@@ -28,7 +28,7 @@ struct llm_graph_input_tt_tokens : public llm_graph_input_i {
 // hybrid so one file can mix attention and recurrent layers; for the shipped
 // families the layers are uniform (rat = all recurrent, hyper = all attention).
 //
-// Reference: devops/runtime.md, devops/gguf-bridge.md, devops/research/m2-notes.md
+// Reference: AGENTS.d/runtime.md, AGENTS.d/gguf-bridge.md, AGENTS.d/research/m2-notes.md
 //
 
 void llama_model_tardits::load_arch_hparams(llama_model_loader & ml) {

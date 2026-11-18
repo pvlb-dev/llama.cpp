@@ -1,7 +1,7 @@
 # LOG - change history (newest last)
 
 Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
-[`devops/state.md`](devops/state.md); git history has the diffs.
+[`AGENTS.d/state.md`](AGENTS.d/state.md); git history has the diffs.
 
 ## 2026-11-11T18:00Z - Project kickoff: fork bootstrap, map, devops files
 
@@ -14,28 +14,28 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
     `commit.gpgsign=true`, key `7639CA2B…B3D4733B`); `origin` ->
     `ssh://git@git-dsh/ml-lab/llama.cpp.git`, `upstream` ->
     `ssh://git@git-dsh/mirrors/llama.cpp.git`.
-  - added `AGENTS.md` (map + trigger table), `TARDITS.md` (human pitch), `devops/`
+  - added `AGENTS.md` (map + trigger table), `TARDITS.md` (human pitch), `AGENTS.d/`
     (`state.md`, `upstream.md`, `gguf-bridge.md`, `tardits.md`, `runtime.md`, `build.md`,
     `android.md`, `cxx.md`, `workflow.md`, `git.md`, `research/`, `reference/`,
-    `input/README.md`), `input -> devops/input` symlink, `.gitignore` additions.
-  - vendored upstream `AGENTS.md` to `devops/reference/upstream-AGENTS.md` (our root map
+    `input/README.md`), `input -> AGENTS.d/input` symlink, `.gitignore` additions.
+  - vendored upstream `AGENTS.md` to `AGENTS.d/reference/upstream-AGENTS.md` (our root map
     replaces it in-tree).
 - **Verified:** `git ls-remote origin` -> `956591f4570aa6636895d90439892fef7c075b17`;
   `ssh -F ~/.ssh/dsh.config -T git@git-dsh` -> "Hi there, dsh!"; GPG secret key present;
-  stock CPU build recipe verified (see `devops/build.md`); `git status` clean before this
+  stock CPU build recipe verified (see `AGENTS.d/build.md`); `git status` clean before this
   commit.
 - **Rollback:** `git push --force-with-lease=master:956591f… origin 7e72663` restores the
   placeholder; this commit is reverted with `git revert <sha>` (docs only, no system change).
 - **Note:** the one-time placeholder replacement is the only force-push on `master`; from
-  here on, `master` moves forward only (see `devops/git.md`).
+  here on, `master` moves forward only (see `AGENTS.d/git.md`).
 
 ## 2026-11-11T18:30Z - Re-scope to hyper + RAT; Python env; converter and goldens
 
 - **Changed:**
   - scope: the port targets **`hyper` + `rat`** (Master, 2026-11-11); `real` is demoted to an
-    optional plumbing smoke test. Re-scoped `AGENTS.md`, `devops/state.md`,
-    `devops/gguf-bridge.md`, `devops/runtime.md`, `devops/cxx.md`, `devops/tardits.md`,
-    `TARDITS.md`; new `devops/lina.md` + `devops/research/lina-notes.md` (RAT research tree
+    optional plumbing smoke test. Re-scoped `AGENTS.md`, `AGENTS.d/state.md`,
+    `AGENTS.d/gguf-bridge.md`, `AGENTS.d/runtime.md`, `AGENTS.d/cxx.md`, `AGENTS.d/tardits.md`,
+    `TARDITS.md`; new `AGENTS.d/lina.md` + `AGENTS.d/research/lina-notes.md` (RAT research tree
     digest, read-only).
   - `tardits2gguf/` added as a standalone uv project (Python 3.13): `tardits 0.3.0` from PyPI,
     `torch 2.15.0+cu132` (CPU runtime), `gguf 0.19.0` editable from `./gguf-py`; workspace-local
@@ -64,7 +64,7 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   - converter: standard llama.cpp hparams keys (`tardits.context_length`, `.embedding_length`,
     `.block_count`, `.attention.head_count[_kv]`, `.attention.layer_norm_rms_epsilon`); both
     GGUFs regenerated.
-  - docs: `devops/state.md`, `devops/runtime.md`, `TARDITS.md`, `devops/research/m2-notes.md`
+  - docs: `AGENTS.d/state.md`, `AGENTS.d/runtime.md`, `TARDITS.md`, `AGENTS.d/research/m2-notes.md`
     (recurrent-memory recipe for M2b).
 - **Verified:** build clean (`cmake --build build --target llama`); GGUF loads through the new
   arch; `./build/tardits_parity models/tardits/rat45m.gguf 52 goldens/rat45m_t0.f32` ->
@@ -172,7 +172,7 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - **Changed:** `tardits2gguf/colab/{prepare_tokens,train_hyper,run_remote}.py` (FineWeb ->
   SmolLM2 tokens -> HyperFormer training with Drive checkpoints + periodic greedy samples),
   `tools/check_trained.py` + `tools/tardits_parity_ids.cpp` for trained-checkpoint parity,
-  `devops/colab.md` (Drive layout, env contract, collect/verify, gotchas).
+  `AGENTS.d/colab.md` (Drive layout, env contract, collect/verify, gotchas).
 - **Run:** `hyper-l2-smollm2-e1` on a T4 via dsh-colab: level 2, C=160 H=8 (hs=20), 6 layers,
   block 512, batch 12, lr 6e-4, 49.36M params, 200M-token corpus (FineWeb sample-10BT with the
   SmolLM2 49152 BPE tokenizer). ~7.0k tok/s fp32; loss 10.5 -> 8.2 in the first 0.5M tokens.
@@ -212,7 +212,7 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   checkpoint: step 1941 / 11.93M tokens (the <=15 min of training after it is lost).
 - Resumed on a fresh T4 (`tardits-train2`, same Drive run dir) from step 1941 with one attached
   `timeout_s=28800` exec; the previous checkpoint (step 1941) is already collected locally and
-  verified (7.629e-06 parity, samples in `devops/colab.md`).
+  verified (7.629e-06 parity, samples in `AGENTS.d/colab.md`).
 - Lesson recorded: long training cells must be attached; a returned exec leaves the VM cullable.
 
 ## 2026-11-13T04:05Z - overnight run reached 110M tokens: real English through llama.cpp

@@ -12,6 +12,9 @@
 *.gcno
 *.gcov
 *.gguf
+
+# private agent notes: separate repo agentic/llama.cpp, cloned here as AGENTS.d/
+AGENTS.d/
 *.gguf.json
 *.lastModified
 *.log
@@ -155,8 +158,6 @@ AGENTS.local.md
 .pi/SYSTEM.md
 
 # --- TARDITS fork: local state (added 2026-11-11) ---
-/devops/input/*
-!/devops/input/README.md
 *.pt
 /models/tardits/
 
