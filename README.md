@@ -1,3 +1,47 @@
+<div align="center">
+
+# RAT @ LLAMA.CPP<br><sup><small>*the TARDITS model family, running on llama.cpp*</small></sup>
+
+<a href="https://git.pvlb.dev/ml-lab/llama.cpp"><img src="https://pvlb.dev/favicon.svg" width="16" height="16" /> Home repo - https://git.pvlb.dev/ml-lab/llama.cpp</a><br>
+<small>Model lab: <a href="https://git.pvlb.dev/ml-lab/tardits">ml-lab/tardits</a> · <a href="TARDITS.md">TARDITS.md</a> · <a href="AGENTS.md">AGENTS.md</a></small>
+
+</div>
+
+<p align="center">
+<img src="docs/assets/art/rat-at-llama.jpg" alt="RAT @ llama.cpp: a neon cybernetic rat riding a llama, surrounded by hypercomplex wireframes and the caption RAT @ LLAMA.CPP." width="85%">
+</p>
+
+This is **[ml-lab](https://git.pvlb.dev/ml-lab)'s fork of [llama.cpp](https://github.com/ggml-org/llama.cpp)**.
+It adds the **[TARDITS](https://git.pvlb.dev/ml-lab/tardits) model family** to llama.cpp: complex- and
+hypercomplex-valued language models (Cayley-Dickson levels 1-7, up to 128 real dimensions) and
+**RAT**, a recurrent attention with a linear fast-weight memory and O(1) decode.
+
+What is in here on top of upstream:
+
+- **Three arch strings**: `tardits` (RAT, recurrent), `tardits-hyper` (HyperFormer, attention with
+  GyRoPE + SAIL) and `tesseract` (WereRAT: a RAT trunk with a borrowed SmolLM2 embedding/head
+  behind a real bridge, for latent-distillation students).
+- **Custom ggml ops**: `ggml_cd_mul` (elementwise Cayley-Dickson product) and
+  `ggml_tardits_scan[_cd]` (the RAT recurrence), with CPU kernels.
+- **GGUF conversion** (`tardits2gguf/`): split real/imag plane layout for levels 1-7, SmolLM2 BPE or
+  char-level tokenizer, tied or hijacked embedding/head.
+- **Parity-tested**: logits match the PyTorch reference from the `step`/recurrence path to
+  ~1e-6-1e-5, with the drift of the training scan documented. A real trained quaternion model
+  speaks through it.
+
+The goal is to make these models shareable as GGUF and runnable on consumer hardware and phones.
+The TARDITS-native story, commands and honest results are in [`TARDITS.md`](TARDITS.md); the
+engineering map is [`AGENTS.md`](AGENTS.md).
+
+**Status:** early but working - complex/hypercomplex levels run at 1e-6 parity, a real trained
+quaternion model (49M params, SmolLM2 tokenizer) converts and speaks English, and a WereRAT/Tessa
+checkpoint runs at 1.9e-5 parity. Upstream compatibility is a work in progress: treat this as a
+model-family fork, not a general llama.cpp replacement.
+
+Everything below this line is the upstream llama.cpp README.
+
+---
+
 # llama.cpp
 
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama.brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
