@@ -284,3 +284,21 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   Tokenizer round trip OK; generation coherent; CPU 458 MB RSS, ~31 tok/s generation, load 135 ms.
 - Patch surface: `LLM_ARCH_TESSERACT` + two bridge tensors + explicit string-key `get_key`
   instantiations in llama-model-loader.cpp. Limits: f32/no quant, n_seqs=1, CUDA scan fallback.
+
+## 2026-11-18T18:45Z - public-readiness: AGENTS.d split, README hero, quantization
+
+- Workflow migration: `devops/` moved verbatim to the private repo `agentic/llama.cpp`
+  (forge), cloned into the project tree as `AGENTS.d/` and gitignored here. The map
+  `AGENTS.md` stays and links into `AGENTS.d/`; `input` now symlinks `AGENTS.d/input`;
+  tracked references updated. The project repo can go public without the workflow/private
+  notes (pattern matches the already-migrated `hijack`, `whaledroid`, `wink` repos).
+- README: new fork header (hero `docs/assets/art/rat-at-llama.jpg`, what the fork adds,
+  status, upstream README below the divider).
+- Quantization: `src/llama-quant.cpp` gate now accepts the `.weight.real/.imag` split
+  planes and keeps `attn_gamma` F32 (the scan kernel reads it as raw floats). WereRAT
+  step-31500: F32 402 MB -> F16 203 MB / Q8_0 109 MB / Q5_1 87 MB / Q4_0 73 MB; argmax
+  unchanged for all, F16 greedy identical for 40 tokens, Q4_0 after ~3. Gamma precision
+  sim: F16/8-bit keep argmax, 4-bit gamma flips one. Docs `AGENTS.d/quantization.md`.
+- Direction docs: `AGENTS.d/upstream-pr.md` (CPU-only staged PR stack) and
+  `AGENTS.d/mobile-tesseract.md` (Tesseract Android app first, WhaleDroid second);
+  issues #9 (quant matrix), #10 (mobile app), #11 (upstream stack).
