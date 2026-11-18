@@ -45,8 +45,9 @@ S) plus **RAT**, a linear fast-weight attention with O(1) decode. The port has t
 
 1. **Conversion (Python, first):** checkpoint + YAML/vocab (or BPE tokenizer) -> GGUF with our
    arch metadata and split real/imag tensors, for levels 1-7 (up to 128 real dims).
-2. **Runtime (C++/ggml, second):** two arch strings in this fork - `tardits` (recurrent, RAT)
-   and `tardits-hyper` (attention, HyperFormer with GyRoPE and SAIL).
+2. **Runtime (C++/ggml, second):** three arch strings in this fork - `tardits` (recurrent,
+   RAT), `tardits-hyper` (attention, HyperFormer with GyRoPE and SAIL) and `tesseract`
+   (WereRAT: RAT trunk with the hijacked SmolLM2 embedding/head behind a real bridge).
 
 RAT and HyperFormer run at every CD level, complex through 128D (levels 1-7); a real trained
 quaternion model speaks through llama.cpp. Next: finish the training run, then Android.
