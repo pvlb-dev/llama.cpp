@@ -389,7 +389,7 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
                 ggml_tensor * kf = ggml_reshape_3d(ctx0, kg, n*hs, H, n_tok);
                 ggml_tensor * vf = ggml_reshape_3d(ctx0, v,  n*hs, H, n_tok);
 
-                ggml_tensor * attn = build_attn(inp_attn, nullptr, nullptr, nullptr,
+                ggml_tensor * attn = build_attn(inp_attn, nullptr, nullptr,
                         qf, kf, vf, nullptr, nullptr, nullptr, 1.0f/std::sqrt(float(n*hs)), il); // {F,T}
                 ggml_tensor * o = lin(L.o_w_re, L.o_b_re, attn);
                 ggml_tensor * o_n = hnorm_hc(o, L.attn_norm);
@@ -564,7 +564,7 @@ llama_model_tardits::graph::graph(const llm_graph_params & params) : llm_graph_c
                     ggml_reshape_3d(ctx0, v.second, hs, H, n_tok), 0);
 
             // out_proj is folded into a real matrix that build_attn applies (plane-major out)
-            ggml_tensor * attn = build_attn(inp_attn, L.out_proj_w, L.out_proj_b, nullptr,
+            ggml_tensor * attn = build_attn(inp_attn, L.out_proj_w, L.out_proj_b,
                     qf, kf, vf, nullptr, nullptr, nullptr, 1.0f/std::sqrt(2.0f*hs), il);   // {2C, T}
 
             ggml_tensor * o_r = ggml_view_2d(ctx0, attn, C, n_tok, attn->nb[1], 0);
