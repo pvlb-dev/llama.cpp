@@ -820,6 +820,18 @@ static ggml_type llama_tensor_get_type(quantize_state_impl & qs, const llama_mod
 
     ggml_type new_type = default_type;
 
+    // TARDITS/tesseract: the real bridge is the fragile boundary (see the photonic notes in
+    // LinA: the output bridge costs ~+2.9 nats CE at 4-bit while block outputs are free).
+    // Keep both bridge matrices in F16 even when the rest of the model is quantized.
+    {
+        const std::string tname = ggml_get_name(tensor);
+        if (ggml_is_quantized(default_type) &&
+            (tname == "bridge_out.weight" || tname == "bridge_in.weight")) {
+            LLAMA_LOG_WARN("%s: %-36s - keeping the real bridge at F16\n", __func__, tname.c_str());
+            return GGML_TYPE_F16;
+        }
+    }
+
     // get more optimal quantization type based on the tensor shape, layer, etc.
     if (ggml_is_quantized(default_type)) {
         // if the user provided tensor types - use those

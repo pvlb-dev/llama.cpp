@@ -302,3 +302,19 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - Direction docs: `AGENTS.d/upstream-pr.md` (CPU-only staged PR stack) and
   `AGENTS.d/mobile-tesseract.md` (Tesseract Android app first, WhaleDroid second);
   issues #9 (quant matrix), #10 (mobile app), #11 (upstream stack).
+
+## 2026-12-08T13:06Z - SFT v2 checkpoint + bridge-aware quantization
+
+- New SFT envelope (`tessa-step101500-sft150-infer.pt`, WebDAV `tesseract/weights/Tessa/`):
+  `config`, `teacher_tensors.embedding` (trained E, fp32), `base`; trunk/bridge state dict
+  unchanged. Converter + `check_wereat.py` now accept base AND SFT formats; E from the
+  checkpoint when present.
+- Converted `tessa-sft150.gguf` (402 MB): parity **4/4 PASS** (1.9e-5..2.3e-5, argmax
+  identical). Samples still leak special tokens (LEGATO, `<file_sep>`, EOS) as the SFT README
+  warns; engine handles them fine.
+- LinA photonic findings transferred to weights: the real output bridge is the fragile boundary.
+  Q4_0 default flipped an argmax on the SFT checkpoint; keeping both bridge matrices F16 fixes
+  it (3/3, 74 MB) and costs ~1 MB. `src/llama-quant.cpp` now forces bridge_in/bridge_out F16
+  whenever quantizing; gamma stays F32.
+- SFT quants: Q4_0 76 MB / Q8_0 111 MB / F16 203 MB, argmax 3/3 each.
+- Android M1: arm64 cross-build started with NDK r28c (build-android).

@@ -72,9 +72,25 @@ def convert(ckpt_path: Path, out_path: Path, tokenizer_dir: Path | None,
             teacher_id: str) -> None:
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     sd = ck["model_state_dict"]
-    hc = ck["hijack_config"]
-    mcfg = hc["model"]
-    teacher_meta = ck.get("teacher", {})
+    if "hijack_config" in ck:
+        # base / inference-export format: config + fresh teacher weights from HF
+        hc = ck["hijack_config"]
+        mcfg = hc["model"]
+        teacher_meta = ck.get("teacher", {})
+        loss_cfg = hc.get("loss", {})
+        teacher_emb = None
+        teacher_source = teacher_id
+    else:
+        # SFT format (tessa-v2): full config under "config", trained E/H under "teacher_tensors"
+        hc = ck["config"]
+        mcfg = hc["model"]
+        teacher_meta = ck.get("base", {})
+        loss_cfg = hc.get("loss", {})
+        tt = ck.get("teacher_tensors")
+        if tt is None:
+            raise SystemExit(f"{ckpt_path}: no hijack_config and no teacher_tensors")
+        teacher_emb = tt["embedding"].float().numpy()
+        teacher_source = "checkpoint:teacher_tensors.embedding"
 
     level, C, H, L = int(mcfg["level"]), int(mcfg["n_embd"]), int(mcfg["n_head"]), int(mcfg["n_layer"])
     block = int(mcfg["block_size"])
@@ -83,10 +99,13 @@ def convert(ckpt_path: Path, out_path: Path, tokenizer_dir: Path | None,
     assert level == 1, "the real bridge is only defined for level 1"
     assert mcfg["adapter"] == "real"
 
-    head_norm = hc["loss"]["target"] == "pre_norm"   # post_norm -> no teacher out_norm
+    # post_norm -> no teacher out_norm (the base was trained with target=post_norm)
+    head_norm = loss_cfg.get("target", "post_norm") == "pre_norm"
     teacher_eps = float(teacher_meta.get("norm_eps", 1e-5) or 1e-5)
 
-    if teacher_embd is not None:
+    if teacher_emb is not None:
+        E = teacher_emb.astype(np.float32)
+    elif teacher_embd is not None:
         E = np.load(teacher_embd).astype(np.float32)
     else:
         E = load_teacher_embedding(teacher_id)
@@ -165,7 +184,7 @@ def convert(ckpt_path: Path, out_path: Path, tokenizer_dir: Path | None,
         "tardits.bridge": "real",
         "tardits.teacher_d": int(d_teacher),
         "tardits.teacher_vocab": V,
-        "tardits.teacher_id": teacher_id,
+        "tardits.teacher_id": str(teacher_source),
         "tardits.head_norm": bool(head_norm),
         "tardits.teacher_norm_eps": teacher_eps,
     }
@@ -180,7 +199,7 @@ def convert(ckpt_path: Path, out_path: Path, tokenizer_dir: Path | None,
     writer.write_tensors_to_file()
     writer.close()
     print(f"wrote {out_path} (arch=tesseract, {L}L, {C} complex, {H} heads, "
-          f"teacher {teacher_id} d={d_teacher}, head_norm={head_norm})")
+          f"E from {teacher_source} d={d_teacher}, head_norm={head_norm})")
 
 
 def main(argv: list[str] | None = None) -> None:

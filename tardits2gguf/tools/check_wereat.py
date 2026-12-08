@@ -45,12 +45,20 @@ PROMPTS = [
 def load_reference(ckpt_path: pathlib.Path, teacher_id: str, teacher_dtype: str = "float32"):
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     sd = ck["model_state_dict"]
-    hc = ck["hijack_config"]
-    mcfg = hc["model"]
+    teacher_emb = None
+    if "hijack_config" in ck:
+        hc = ck["hijack_config"]
+        mcfg = hc["model"]
+        target = hc["loss"]["target"]
+    else:
+        hc = ck["config"]
+        mcfg = hc["model"]
+        target = hc.get("loss", {}).get("target", "post_norm")
+        teacher_emb = ck["teacher_tensors"]["embedding"].float()
     level, n_embd, n_head, n_layer = (int(mcfg[k]) for k in ("level", "n_embd", "n_head", "n_layer"))
     hs = n_embd // n_head
     hd = 2 ** (level - 1)
-    assert level == 1 and hc["loss"]["target"] in ("post_norm", "pre_norm")
+    assert level == 1 and target in ("post_norm", "pre_norm")
 
     trunk = RAT(TrunkConfig(level=level, block_size=int(mcfg["block_size"]), vocab_size=1,
                             n_head=n_head, n_embd=n_embd, n_layer=n_layer, dropout=0.0))
@@ -61,12 +69,15 @@ def load_reference(ckpt_path: pathlib.Path, teacher_id: str, teacher_dtype: str 
     W_in = sd["bridges.in_proj.weight"]
     b_in = sd["bridges.in_proj.bias"]
     W_out = sd["bridges.out_proj.weight"]
-    head_norm = hc["loss"]["target"] == "pre_norm"
+    head_norm = target == "pre_norm"
 
-    from transformers import AutoModelForCausalLM
-    teacher = AutoModelForCausalLM.from_pretrained(teacher_id, dtype=teacher_dtype)
-    teacher.eval()
-    E = teacher.get_input_embeddings().weight.detach().float()
+    if teacher_emb is not None:
+        E = teacher_emb
+    else:
+        from transformers import AutoModelForCausalLM
+        teacher = AutoModelForCausalLM.from_pretrained(teacher_id, dtype=teacher_dtype)
+        teacher.eval()
+        E = teacher.get_input_embeddings().weight.detach().float()
 
     def to_complex(z):
         r = z.reshape(*z.shape[:-1], n_embd, hd, 2)
