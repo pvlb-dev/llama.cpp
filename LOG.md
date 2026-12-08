@@ -318,3 +318,17 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   whenever quantizing; gamma stays F32.
 - SFT quants: Q4_0 76 MB / Q8_0 111 MB / F16 203 MB, argmax 3/3 each.
 - Android M1: arm64 cross-build started with NDK r28c (build-android).
+
+## 2026-12-08T14:35Z - Android engine + installable CPU APK, app repo bootstrapped
+
+- `android/tesseract` (new app repo) set up: README/project description, AGENTS.md table,
+  private knowledge repo `agentic/tesseract-android` (cloned as AGENTS.d/), `input` drop box,
+  four GGUF candidates in `input/weights/` (base/SFT x Q4_0/Q8_0) and `scripts/manifest.json`
+  with real sha256/size, plus `scripts/package-android.sh`.
+- Engine cross-built for android arm64-v8a (`build-android/`, libs + llama-cli), packaged with
+  the fork pin. Installable CPU APK built from the fork's `examples/llama.android`
+  (JDK 17 toolchain, NDK r28c, build-tools 37.0.0, CMake 3.22; debug APK 120 MB) and stored in
+  `build/android-dist/tesseract-android-arm64-debug.apk`.
+- CI: manifest validation + Authorized-Integration OIDC package publish workflow scaffolded in
+  the app repo (AUDIENCE variable). The forge runner has no Android SDK/NDK, so the APK build
+  stays on t14; package publish needs a dist bundle (operator/CI follow-up).
