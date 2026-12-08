@@ -346,3 +346,16 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
   stricter AGENTS.md contribution guide; PR plan updated in AGENTS.d/upstream-pr.md.
 - Not merged to master yet: the app is pinned to `dc570530e`; merging implies bumping the app
   engine pin and rebuilding the APK.
+
+## 2026-12-08T16:20Z - merge upstream sync into master
+
+- `master` fast-forward-merged the tested `sync/upstream-2026-12` line: merge commit
+  `7b975cff7` (upstream head `5e070c036`, b12336). Fork is now current with upstream again.
+- Post-merge verification on master: tardits parity **20/20**, WereRAT SFT **4/4**,
+  `test-llama-archs` **162/162**, `llama-completion` + `llama-quantize` (bridge F16 policy)
+  work; `llama-cli --version` reports 1.1.1-dev.
+- App repo (`android/tesseract`) engine pin bumped `dc570530e` -> `7b975cff7`; Android engine +
+  APK rebuilt from the merged tree via `scripts/package-android.sh`.
+- PR strategy unchanged in shape but now needs `conversion/` + gguf-py integration first
+  (upstream `HOWTO-add-model.md`); PR branches / a separate repo under the forks org will be
+  decided once the app ships.
