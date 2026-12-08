@@ -332,3 +332,17 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - CI: manifest validation + Authorized-Integration OIDC package publish workflow scaffolded in
   the app repo (AUDIENCE variable). The forge runner has no Android SDK/NDK, so the APK build
   stays on t14; package publish needs a dist bundle (operator/CI follow-up).
+
+## 2026-12-08T15:15Z - upstream sync trial (793 commits) + tests
+
+- Fetched upstream/master `5e070c036` (b12336, 2026-12-08): 793 commits since the 2026-11-11
+  fork point (984 since v0.9.0). `llama-cli --version` reports 1.1.1-dev.
+- Trial merge on branch `sync/upstream-2026-12` (pushed): 6 mechanical conflict files
+  (AGENTS.md ours; ggml op enum/names/count; llama-arch arch+tensor tables; models.h structs),
+  one API break fixed (`build_attn` signature lost an argument, both tardits call sites).
+- Verification on merged tree: tardits parity 20/20, WereRAT SFT 4/4 (1.9e-5..2.0e-5),
+  test-llama-archs 162/162, llama-completion and llama-quantize (bridge F16 policy) work.
+- Upstream now documents its add-model requirements (conversion/ + gguf-py + tools) and has a
+  stricter AGENTS.md contribution guide; PR plan updated in AGENTS.d/upstream-pr.md.
+- Not merged to master yet: the app is pinned to `dc570530e`; merging implies bumping the app
+  engine pin and rebuilding the APK.
