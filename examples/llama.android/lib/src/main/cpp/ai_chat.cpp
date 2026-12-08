@@ -150,10 +150,15 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_prepare(JNIEnv * /*env*/, jobje
     if (!context) { return 1; }
     g_context = context;
     g_batch = common_batch(context);
-    // The tesseract SFT corpus is ChatML. Pass it explicitly so a GGUF without
-    // tokenizer.chat_template still takes the formatting path (and older files
-    // stay usable without re-conversion).
-    g_chat_templates = common_chat_templates_init(g_model, "chatml");
+    // Prefer the template embedded in the GGUF: Tesseract chats as SmolLM2
+    // ChatML with the object-oriented roles "other" (user) and "self" (assistant).
+    // Older files without tokenizer.chat_template fall back to the generic
+    // ChatML template so they remain usable without re-conversion.
+    g_chat_templates = common_chat_templates_init(g_model, "");
+    if (!common_chat_templates_was_explicit(g_chat_templates.get())) {
+        LOGw("%s: model has no tokenizer.chat_template; falling back to ChatML", __func__);
+        g_chat_templates = common_chat_templates_init(g_model, "chatml");
+    }
     g_sampler = new_sampler(DEFAULT_SAMPLER_TEMP);
     resolve_stop_tokens();
     return 0;

@@ -1,12 +1,12 @@
 """Regression tests for the Tesseract GGUF converter.
 
 The Android app and llama-cli both need `tokenizer.chat_template` in the file:
-the tesseract SFT corpus is SmolLM2 ChatML, and a GGUF without the key makes
-the Android example fall back to raw (unformatted) prompts.
+the tesseract SFT corpus is object-oriented ChatML (`other`/`self`), and a GGUF
+without the key makes the Android example fall back to raw (unformatted) prompts.
 """
 from types import SimpleNamespace
 
-from tardits2gguf.convert_wereat import CHATML_TEMPLATE, write_tokenizer
+from tardits2gguf.convert_wereat import CHAT_TEMPLATE, write_tokenizer
 
 
 class RecordingWriter:
@@ -19,11 +19,15 @@ class RecordingWriter:
         return record
 
 
-def test_chatml_template_contains_the_turn_boundaries():
-    assert CHATML_TEMPLATE.startswith("{%")
-    assert "<|im_start|>" in CHATML_TEMPLATE
-    assert "<|im_end|>" in CHATML_TEMPLATE
-    assert "add_generation_prompt" in CHATML_TEMPLATE
+def test_chat_template_uses_the_trained_roles():
+    assert CHAT_TEMPLATE.startswith("{%")
+    assert "<|im_start|>" in CHAT_TEMPLATE
+    assert "<|im_end|>" in CHAT_TEMPLATE
+    assert "add_generation_prompt" in CHAT_TEMPLATE
+    assert "'self'" in CHAT_TEMPLATE
+    assert "'other'" in CHAT_TEMPLATE
+    # The tesseract format has no system role.
+    assert "'system'" not in CHAT_TEMPLATE
 
 
 def test_write_tokenizer_writes_the_chat_template():
@@ -42,8 +46,6 @@ def test_write_tokenizer_writes_the_chat_template():
 
     write_tokenizer(writer, tokenizer)
 
-    strings = [args for name, args in writer.calls if name == "add_string"]
-    assert len(strings) == 1
-    key, value = strings[0]
-    assert key == "tokenizer.chat_template"
-    assert value == CHATML_TEMPLATE
+    templates = [args for name, args in writer.calls if name == "add_chat_template"]
+    assert len(templates) == 1
+    assert templates[0] == (CHAT_TEMPLATE,)

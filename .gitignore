@@ -65,7 +65,6 @@ AGENTS.d/
 
 # CI
 
-!/.github/workflows/*.yml
 
 # Models
 

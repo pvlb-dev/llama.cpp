@@ -30,22 +30,23 @@ from gguf.constants import TokenType
 
 from .convert import TensorSink, BPETokenizer, load_bpe_tokenizer
 
-PROJS = (("q_proj", "attn_q"), ("k_proj", "attn_k"), ("v_proj", "attn_v"), ("out_proj", "attn_output"))
-SAIL = (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down"))
 
-# The Tessa SFT corpus is rendered as SmolLM2 ChatML (see
-# docs/research/tesseract.md in hijack). Keep this in the GGUF so every consumer
-# - llama-cli, the Android example, future tools - formats the prompt the same
-# way instead of relying on the "chatml" fallback being marked explicit.
-CHATML_TEMPLATE = (
-    "{%- for message in messages -%}\n"
-    "  {{- '<|im_start|>' + message.role + '\n' + message.content + '<|im_end|>\n' -}}\n"
-    "{%- endfor -%}\n"
-    "{%- if add_generation_prompt -%}\n"
-    "  {{- '<|im_start|>assistant\n' -}}\n"
-    "{%- endif -%}"
+# Tesseract chat format: SmolLM2 ChatML with the object-oriented roles
+# "other" (the conversation partner) and "self" (Tessa), no system prompt.
+# The role names are ordinary text tokens; only <|im_start|>/<|im_end|> are special.
+CHAT_TEMPLATE = (
+    "{% for message in messages %}"
+    "{% if message['role'] == 'self' or message['role'] == 'assistant' %}"
+    "{{ '<|im_start|>self\\n' + message['content'] + '<|im_end|>\\n' }}"
+    "{% elif message['role'] == 'other' or message['role'] == 'user' %}"
+    "{{ '<|im_start|>other\\n' + message['content'] + '<|im_end|>\\n' }}"
+    "{% endif %}"
+    "{% endfor %}"
+    "{% if add_generation_prompt %}{{ '<|im_start|>self\\n' }}{% endif %}"
 )
 
+PROJS = (("q_proj", "attn_q"), ("k_proj", "attn_k"), ("v_proj", "attn_v"), ("out_proj", "attn_output"))
+SAIL = (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down"))
 
 def load_teacher_embedding(teacher_id: str, dtype: str = "float32") -> np.ndarray:
     from transformers import AutoModelForCausalLM
@@ -66,9 +67,10 @@ def write_number(writer: gguf.GGUFWriter, key: str, value) -> None:
         writer.add_string(key, str(value))
 
 
-def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer, chat_template: str = CHATML_TEMPLATE) -> None:
+def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer) -> None:
     writer.add_tokenizer_model("gpt2")
     writer.add_tokenizer_pre(tok.pre)
+    writer.add_chat_template(CHAT_TEMPLATE)
     writer.add_token_list(tok.tokens)
     writer.add_token_types(tok.token_types)
     writer.add_token_merges(tok.merges)
@@ -78,7 +80,6 @@ def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer, chat_template: s
     writer.add_unk_token_id(tok.unk_id)
     writer.add_add_bos_token(tok.add_bos)
     writer.add_add_eos_token(tok.add_eos)
-    writer.add_string("tokenizer.chat_template", chat_template)
 
 
 def convert(ckpt_path: Path, out_path: Path, tokenizer_dir: Path | None,
