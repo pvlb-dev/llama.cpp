@@ -33,6 +33,19 @@ from .convert import TensorSink, BPETokenizer, load_bpe_tokenizer
 PROJS = (("q_proj", "attn_q"), ("k_proj", "attn_k"), ("v_proj", "attn_v"), ("out_proj", "attn_output"))
 SAIL = (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down"))
 
+# The Tessa SFT corpus is rendered as SmolLM2 ChatML (see
+# docs/research/tesseract.md in hijack). Keep this in the GGUF so every consumer
+# - llama-cli, the Android example, future tools - formats the prompt the same
+# way instead of relying on the "chatml" fallback being marked explicit.
+CHATML_TEMPLATE = (
+    "{%- for message in messages -%}\n"
+    "  {{- '<|im_start|>' + message.role + '\n' + message.content + '<|im_end|>\n' -}}\n"
+    "{%- endfor -%}\n"
+    "{%- if add_generation_prompt -%}\n"
+    "  {{- '<|im_start|>assistant\n' -}}\n"
+    "{%- endif -%}"
+)
+
 
 def load_teacher_embedding(teacher_id: str, dtype: str = "float32") -> np.ndarray:
     from transformers import AutoModelForCausalLM
@@ -53,7 +66,7 @@ def write_number(writer: gguf.GGUFWriter, key: str, value) -> None:
         writer.add_string(key, str(value))
 
 
-def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer) -> None:
+def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer, chat_template: str = CHATML_TEMPLATE) -> None:
     writer.add_tokenizer_model("gpt2")
     writer.add_tokenizer_pre(tok.pre)
     writer.add_token_list(tok.tokens)
@@ -65,6 +78,7 @@ def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer) -> None:
     writer.add_unk_token_id(tok.unk_id)
     writer.add_add_bos_token(tok.add_bos)
     writer.add_add_eos_token(tok.add_eos)
+    writer.add_string("tokenizer.chat_template", chat_template)
 
 
 def convert(ckpt_path: Path, out_path: Path, tokenizer_dir: Path | None,

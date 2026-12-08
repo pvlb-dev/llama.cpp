@@ -101,6 +101,9 @@ internal class InferenceEngineImpl private constructor(
     private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
 
     @FastNative
+    private external fun appendMessageNative(role: String, content: String): Int
+
+    @FastNative
     private external fun generateNextToken(): String?
 
     @FastNative
@@ -212,6 +215,54 @@ internal class InferenceEngineImpl private constructor(
         }
 
     /**
+     * Start a fresh conversation: reset the KV state and apply a new system prompt.
+     * Unlike [setSystemPrompt] this is not a one-shot; the adapter calls it per request
+     * and replays the history with [appendMessage].
+     */
+    override suspend fun beginConversation(systemPrompt: String) =
+        withContext(llamaDispatcher) {
+            check(_state.value is InferenceEngine.State.ModelReady) {
+                "Cannot begin a conversation in ${_state.value.javaClass.simpleName}!"
+            }
+            require(systemPrompt.isNotBlank()) { "Cannot process an empty system prompt!" }
+
+            _cancelGeneration = false
+            _state.value = InferenceEngine.State.ProcessingSystemPrompt
+            processSystemPrompt(systemPrompt).let { result ->
+                if (result != 0) {
+                    RuntimeException("Failed to begin conversation: $result").also {
+                        _state.value = InferenceEngine.State.Error(it)
+                        throw it
+                    }
+                }
+            }
+            _readyForSystemPrompt = false
+            _state.value = InferenceEngine.State.ModelReady
+        }
+
+    /**
+     * Append a previous turn (no sampling). The state stays [ModelReady].
+     */
+    override suspend fun appendMessage(role: String, content: String) =
+        withContext(llamaDispatcher) {
+            check(_state.value is InferenceEngine.State.ModelReady) {
+                "Cannot append a message in ${_state.value.javaClass.simpleName}!"
+            }
+            appendMessageNative(role, content).let { result ->
+                if (result != 0) {
+                    RuntimeException("Failed to append $role message: $result").also {
+                        _state.value = InferenceEngine.State.Error(it)
+                        throw it
+                    }
+                }
+            }
+        }
+
+    override fun cancelGeneration() {
+        _cancelGeneration = true
+    }
+
+    /**
      * Send plain text user prompt to LLM, which starts generating tokens in a [Flow]
      */
     override fun sendUserPrompt(
@@ -226,6 +277,7 @@ internal class InferenceEngineImpl private constructor(
         try {
             Log.i(TAG, "Sending user prompt...")
             _readyForSystemPrompt = false
+            _cancelGeneration = false
             _state.value = InferenceEngine.State.ProcessingUserPrompt
 
             processUserPrompt(message, predictLength).let { result ->
@@ -250,6 +302,7 @@ internal class InferenceEngineImpl private constructor(
             _state.value = InferenceEngine.State.ModelReady
         } catch (e: CancellationException) {
             Log.i(TAG, "Assistant generation's flow collection cancelled.")
+            _cancelGeneration = true
             _state.value = InferenceEngine.State.ModelReady
             throw e
         } catch (e: Exception) {

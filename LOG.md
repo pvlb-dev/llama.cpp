@@ -359,3 +359,20 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - PR strategy unchanged in shape but now needs `conversion/` + gguf-py integration first
   (upstream `HOWTO-add-model.md`); PR branches / a separate repo under the forks org will be
   decided once the app ships.
+
+## 2026-12-08T19:20Z - ChatML template + Android adapter fixes (issue #12)
+
+- **Changed:** `examples/llama.android/lib/src/main/cpp/ai_chat.cpp` now passes
+  `common_chat_templates_init(g_model, "chatml")` explicitly (the Tesseract GGUFs carry no
+  `tokenizer.chat_template`, so the example used to skip `common_chat_format_single` and feed
+  raw text). Added ChatML/EOG stop-token ids, `appendMessageNative()` for history replay,
+  `cancelGeneration()` in the Kotlin wrapper, model-derived context (2048), and fixed the
+  `processUserPrompt` stop-position/truncation accounting.
+- **Converter:** `tardits2gguf/src/tardits2gguf/convert_wereat.py` writes
+  `tokenizer.chat_template` (ChatML) into new GGUFs; regression test in
+  `tardits2gguf/tests/test_convert_wereat.py`.
+- **Verified:** converter tests 2/2 pass. `llama-cli --chat-template chatml` on
+  `tessa-sft150-q4_0.gguf` formats the prompt and generates (host: 97 t/s prefill, 58 t/s
+  generation). Android build/device verification follows in `android/tesseract`.
+- **Rollback:** `git revert <commit>`; existing GGUFs stay usable because the JNI override is
+  independent of the converter change.

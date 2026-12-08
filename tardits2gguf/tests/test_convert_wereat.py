@@ -1,0 +1,49 @@
+"""Regression tests for the Tesseract GGUF converter.
+
+The Android app and llama-cli both need `tokenizer.chat_template` in the file:
+the tesseract SFT corpus is SmolLM2 ChatML, and a GGUF without the key makes
+the Android example fall back to raw (unformatted) prompts.
+"""
+from types import SimpleNamespace
+
+from tardits2gguf.convert_wereat import CHATML_TEMPLATE, write_tokenizer
+
+
+class RecordingWriter:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple]] = []
+
+    def __getattr__(self, name):  # noqa: ANN001 - test double
+        def record(*args):
+            self.calls.append((name, args))
+        return record
+
+
+def test_chatml_template_contains_the_turn_boundaries():
+    assert CHATML_TEMPLATE.startswith("{%")
+    assert "<|im_start|>" in CHATML_TEMPLATE
+    assert "<|im_end|>" in CHATML_TEMPLATE
+    assert "add_generation_prompt" in CHATML_TEMPLATE
+
+
+def test_write_tokenizer_writes_the_chat_template():
+    writer = RecordingWriter()
+    tokenizer = SimpleNamespace(
+        pre="smollm",
+        tokens=["<unk>", "<s>", "</s>"],
+        token_types=[0, 1, 1],
+        merges=[],
+        bos_id=1,
+        eos_id=2,
+        unk_id=0,
+        add_bos=True,
+        add_eos=False,
+    )
+
+    write_tokenizer(writer, tokenizer)
+
+    strings = [args for name, args in writer.calls if name == "add_string"]
+    assert len(strings) == 1
+    key, value = strings[0]
+    assert key == "tokenizer.chat_template"
+    assert value == CHATML_TEMPLATE

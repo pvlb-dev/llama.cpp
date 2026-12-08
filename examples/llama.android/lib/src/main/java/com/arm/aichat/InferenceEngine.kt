@@ -26,6 +26,23 @@ interface InferenceEngine {
     suspend fun setSystemPrompt(systemPrompt: String)
 
     /**
+     * Starts a fresh conversation: resets the KV state and applies a new system
+     * prompt. Safe to call for every request; the caller replays prior turns with
+     * [appendMessage] and then sends the last user turn with [sendUserPrompt].
+     */
+    suspend fun beginConversation(systemPrompt: String)
+
+    /**
+     * Appends a previous conversation turn without sampling.
+     */
+    suspend fun appendMessage(role: String, content: String)
+
+    /**
+     * Asks the native generation loop to stop after the current token.
+     */
+    fun cancelGeneration()
+
+    /**
      * Sends a user prompt to the loaded model and returns a Flow of generated tokens.
      */
     fun sendUserPrompt(message: String, predictLength: Int = DEFAULT_PREDICT_LENGTH): Flow<String>

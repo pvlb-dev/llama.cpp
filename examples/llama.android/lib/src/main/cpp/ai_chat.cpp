@@ -31,13 +31,19 @@ constexpr int   N_THREADS_HEADROOM      = 2;
 constexpr int   DEFAULT_CONTEXT_SIZE    = 8192;
 constexpr int   OVERFLOW_HEADROOM       = 4;
 constexpr int   BATCH_SIZE              = 512;
-constexpr float DEFAULT_SAMPLER_TEMP    = 0.3f;
+constexpr float DEFAULT_SAMPLER_TEMP    = 0.7f;
 
 static llama_model                      * g_model;
 static llama_context                    * g_context;
 static common_batch                       g_batch;
 static common_chat_templates_ptr          g_chat_templates;
 static common_sampler                   * g_sampler;
+
+// Effective context of the loaded model (the tesseract checkpoints are trained
+// with 2048). All overflow checks use this instead of the 8192 default.
+static int                                g_n_ctx = DEFAULT_CONTEXT_SIZE;
+static llama_token                        g_stop_im_end = LLAMA_TOKEN_NULL;
+static llama_token                        g_stop_eot    = LLAMA_TOKEN_NULL;
 
 extern "C"
 JNIEXPORT void JNICALL
@@ -73,7 +79,15 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstr
     return 0;
 }
 
-static llama_context *init_context(llama_model *model, const int n_ctx = DEFAULT_CONTEXT_SIZE) {
+static int model_context_size(const llama_model * model) {
+    const int trained = llama_model_n_ctx_train(model);
+    if (trained <= 0) {
+        return DEFAULT_CONTEXT_SIZE;
+    }
+    return std::min(trained, DEFAULT_CONTEXT_SIZE);
+}
+
+static llama_context *init_context(llama_model *model, int n_ctx) {
     if (!model) {
         LOGe("%s: model cannot be null", __func__);
         return nullptr;
@@ -85,19 +99,21 @@ static llama_context *init_context(llama_model *model, const int n_ctx = DEFAULT
                                                      N_THREADS_HEADROOM));
     LOGi("%s: Using %d threads", __func__, n_threads);
 
-    // Context parameters setup
+    // Context parameters setup. Never ask for more than the model was trained
+    // with: the tesseract RAT state has a fixed 2048-token block.
     llama_context_params ctx_params = llama_context_default_params();
     const int trained_context_size = llama_model_n_ctx_train(model);
-    if (n_ctx > trained_context_size) {
+    if (trained_context_size > 0 && n_ctx > trained_context_size) {
         LOGw("%s: Model was trained with only %d context size! Enforcing %d context size...",
-             __func__, trained_context_size, n_ctx);
+             __func__, trained_context_size, trained_context_size);
+        n_ctx = trained_context_size;
     }
     ctx_params.n_ctx = n_ctx;
     ctx_params.n_batch = BATCH_SIZE;
     ctx_params.n_ubatch = BATCH_SIZE;
     ctx_params.n_threads = n_threads;
     ctx_params.n_threads_batch = n_threads;
-    auto *context = llama_init_from_model(g_model, ctx_params);
+    auto *context = llama_init_from_model(model, ctx_params);
     if (context == nullptr) {
         LOGe("%s: llama_init_from_model() returned null)", __func__);
     }
@@ -107,18 +123,39 @@ static llama_context *init_context(llama_model *model, const int n_ctx = DEFAULT
 static common_sampler *new_sampler(float temp) {
     common_params_sampling sparams;
     sparams.temp = temp;
+    sparams.top_p = 0.9f;
+    sparams.penalty_repeat = 1.1f;
     return common_sampler_init(g_model, sparams);
+}
+
+// Resolve the ChatML control tokens to single vocabulary ids. If a tokenizer
+// splits them (unexpected for SmolLM2), the generation loop still stops on EOG;
+// the text-level fallback lives in the Android adapter.
+static llama_token find_single_token(const std::string & text) {
+    const auto tokens = common_tokenize(g_context, text, /* add_special */ false, /* parse_special */ true);
+    return tokens.size() == 1 ? tokens[0] : LLAMA_TOKEN_NULL;
+}
+
+static void resolve_stop_tokens() {
+    g_stop_im_end = find_single_token("<|im_end|>");
+    g_stop_eot    = find_single_token("<|endoftext|>");
+    LOGi("Stop tokens: <|im_end|>=%d, <|endoftext|>=%d", g_stop_im_end, g_stop_eot);
 }
 
 extern "C"
 JNIEXPORT jint JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_prepare(JNIEnv * /*env*/, jobject /*unused*/) {
-    auto *context = init_context(g_model);
+    g_n_ctx = model_context_size(g_model);
+    auto *context = init_context(g_model, g_n_ctx);
     if (!context) { return 1; }
     g_context = context;
     g_batch = common_batch(context);
-    g_chat_templates = common_chat_templates_init(g_model, "");
+    // The tesseract SFT corpus is ChatML. Pass it explicitly so a GGUF without
+    // tokenizer.chat_template still takes the formatting path (and older files
+    // stay usable without re-conversion).
+    g_chat_templates = common_chat_templates_init(g_model, "chatml");
     g_sampler = new_sampler(DEFAULT_SAMPLER_TEMP);
+    resolve_stop_tokens();
     return 0;
 }
 
@@ -286,12 +323,15 @@ static void shift_context() {
     LOGi("%s: Context shifting done! Current position: %d", __func__, current_position);
 }
 
-static std::string chat_add_and_format(const std::string &role, const std::string &content) {
+static std::string chat_add_and_format(
+        const std::string & role,
+        const std::string & content,
+        const bool add_generation_prompt) {
     common_chat_msg new_msg;
     new_msg.role = role;
     new_msg.content = content;
     auto formatted = common_chat_format_single(
-            g_chat_templates.get(), chat_msgs, new_msg, role == ROLE_USER, /* use_jinja */ false);
+            g_chat_templates.get(), chat_msgs, new_msg, add_generation_prompt, /* use_jinja */ false);
     chat_msgs.push_back(new_msg);
     LOGi("%s: Formatted and added %s message: \n%s\n", __func__, role.c_str(), formatted.c_str());
     return formatted;
@@ -327,7 +367,7 @@ static int decode_tokens_in_batches(
         LOGv("%s: Preparing a batch size of %d starting at: %d", __func__, cur_batch_size, i);
 
         // Shift context if current batch cannot fit into the context
-        if (start_pos + i + cur_batch_size >= DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
+        if (start_pos + i + cur_batch_size >= g_n_ctx - OVERFLOW_HEADROOM) {
             LOGw("%s: Current batch won't fit into context! Shifting...", __func__);
             shift_context();
         }
@@ -369,7 +409,7 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     // Format system prompt if applicable
     const bool has_chat_template = common_chat_templates_was_explicit(g_chat_templates.get());
     if (has_chat_template) {
-        formatted_system_prompt = chat_add_and_format(ROLE_SYSTEM, system_prompt);
+        formatted_system_prompt = chat_add_and_format(ROLE_SYSTEM, system_prompt, /* add_generation_prompt */ false);
     }
     env->ReleaseStringUTFChars(jsystem_prompt, system_prompt);
 
@@ -381,7 +421,7 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     }
 
     // Handle context overflow
-    const int max_batch_size = DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM;
+    const int max_batch_size = g_n_ctx - OVERFLOW_HEADROOM;
     if ((int) system_tokens.size() > max_batch_size) {
         LOGe("%s: System prompt too long for context! %d tokens, max: %d",
              __func__, (int) system_tokens.size(), max_batch_size);
@@ -418,7 +458,7 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
     // Format user prompt if applicable
     const bool has_chat_template = common_chat_templates_was_explicit(g_chat_templates.get());
     if (has_chat_template) {
-        formatted_user_prompt = chat_add_and_format(ROLE_USER, user_prompt);
+        formatted_user_prompt = chat_add_and_format(ROLE_USER, user_prompt, /* add_generation_prompt */ true);
     }
     env->ReleaseStringUTFChars(juser_prompt, user_prompt);
 
@@ -429,13 +469,13 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
     }
 
     // Ensure user prompt doesn't exceed the context size by truncating if necessary.
-    const int user_prompt_size = (int) user_tokens.size();
-    const int max_batch_size = DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM;
-    if (user_prompt_size > max_batch_size) {
-        const int skipped_tokens = user_prompt_size - max_batch_size;
+    const int max_batch_size = g_n_ctx - OVERFLOW_HEADROOM;
+    if ((int) user_tokens.size() > max_batch_size) {
+        const int skipped_tokens = (int) user_tokens.size() - max_batch_size;
         user_tokens.resize(max_batch_size);
         LOGw("%s: User prompt too long! Skipped %d tokens!", __func__, skipped_tokens);
     }
+    const int user_prompt_size = (int) user_tokens.size();
 
     // Decode user tokens in batches
     if (decode_tokens_in_batches(g_context, g_batch, user_tokens, current_position, true)) {
@@ -443,9 +483,50 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
         return 2;
     }
 
-    // Update position
+    // Update position. The stop position only counts the generated tokens; it is
+    // capped to the model's real context so a long reply cannot run past it.
     current_position += user_prompt_size;
-    stop_generation_position = current_position + user_prompt_size + n_predict;
+    stop_generation_position = std::min(current_position + n_predict, g_n_ctx - OVERFLOW_HEADROOM);
+    return 0;
+}
+
+/**
+ * Append a previous conversation turn without sampling. Used by the Android
+ * adapter to replay the UI's message history into a fresh conversation.
+ * `add_generation_prompt` must stay false for all prior turns: only the final
+ * user message gets the assistant header (via processUserPrompt).
+ */
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_appendMessageNative(
+        JNIEnv *env,
+        jobject /*unused*/,
+        jstring jrole,
+        jstring jcontent
+) {
+    if (!g_context || !g_chat_templates) {
+        return 1;
+    }
+
+    const auto *role = env->GetStringUTFChars(jrole, nullptr);
+    const auto *content = env->GetStringUTFChars(jcontent, nullptr);
+    std::string role_s(role ? role : "");
+    std::string content_s(content ? content : "");
+    env->ReleaseStringUTFChars(jrole, role);
+    env->ReleaseStringUTFChars(jcontent, content);
+
+    const bool has_chat_template = common_chat_templates_was_explicit(g_chat_templates.get());
+    std::string formatted = content_s;
+    if (has_chat_template) {
+        formatted = chat_add_and_format(role_s, content_s, /* add_generation_prompt */ false);
+    }
+
+    auto tokens = common_tokenize(g_context, formatted, has_chat_template, has_chat_template);
+    if (decode_tokens_in_batches(g_context, g_batch, tokens, current_position)) {
+        LOGe("%s: llama_decode() failed!", __func__);
+        return 2;
+    }
+    current_position += (int) tokens.size();
     return 0;
 }
 
@@ -490,7 +571,7 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_generateNextToken(
         jobject /*unused*/
 ) {
     // Infinite text generation via context shifting
-    if (current_position >= DEFAULT_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
+    if (current_position >= g_n_ctx - OVERFLOW_HEADROOM) {
         LOGw("%s: Context full! Shifting...", __func__);
         shift_context();
     }
@@ -504,6 +585,18 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_generateNextToken(
     // Sample next token
     const auto new_token_id = common_sampler_sample(g_sampler, g_context, -1);
     common_sampler_accept(g_sampler, new_token_id, true);
+
+    // Stop on the ChatML turn boundary (and the tokenizer's end-of-text). Do not
+    // decode the control token: it must never reach the UI as text.
+    if (new_token_id == g_stop_im_end || new_token_id == g_stop_eot) {
+        LOGd("id: %d,\tIS CHATML STOP!\nSTOP.", new_token_id);
+        if (is_valid_utf8(cached_token_chars.c_str())) {
+            assistant_ss << cached_token_chars;
+        }
+        cached_token_chars.clear();
+        chat_add_and_format(ROLE_ASSISTANT, assistant_ss.str(), /* add_generation_prompt */ false);
+        return nullptr;
+    }
 
     // Populate the batch with new token, then decode
     g_batch.clear();
@@ -519,7 +612,11 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_generateNextToken(
     // Stop if next token is EOG
     if (llama_vocab_is_eog(llama_model_get_vocab(g_model), new_token_id)) {
         LOGd("id: %d,\tIS EOG!\nSTOP.", new_token_id);
-        chat_add_and_format(ROLE_ASSISTANT, assistant_ss.str());
+        if (is_valid_utf8(cached_token_chars.c_str())) {
+            assistant_ss << cached_token_chars;
+        }
+        cached_token_chars.clear();
+        chat_add_and_format(ROLE_ASSISTANT, assistant_ss.str(), /* add_generation_prompt */ false);
         return nullptr;
     }
 
@@ -556,6 +653,11 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, job
     g_batch = common_batch();
     llama_free(g_context);
     llama_model_free(g_model);
+    g_model = nullptr;
+    g_context = nullptr;
+    g_n_ctx = DEFAULT_CONTEXT_SIZE;
+    g_stop_im_end = LLAMA_TOKEN_NULL;
+    g_stop_eot = LLAMA_TOKEN_NULL;
 }
 
 extern "C"
