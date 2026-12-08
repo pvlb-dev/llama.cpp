@@ -359,3 +359,18 @@ Format: date/title, **Changed**, **Verified**, **Rollback**. Detail lives in
 - PR strategy unchanged in shape but now needs `conversion/` + gguf-py integration first
   (upstream `HOWTO-add-model.md`); PR branches / a separate repo under the forks org will be
   decided once the app ships.
+
+## 2026-12-08T19:35Z - GitHub Actions removed; tesseract chat template embedded in GGUF
+
+- Removed `.github/workflows/`, `.github/actions/` and `.github/labeler.yml`; kept the issue/PR
+  templates. This repo is mirrored to GitHub read-only, not built there; the upstream workflow
+  set caused GitHub Actions notifications for a CI that does not exist for this fork.
+- `convert_wereat.py` now writes `tokenizer.chat_template` for the trained tesseract format:
+  object-oriented ChatML (`other`/`self`, no system prompt, generation prompt
+  `<|im_start|>self\n`); role names are ordinary text tokens, `<|im_start|>`/`<|im_end|>` are
+  special (ids 1/2).
+- Regenerated base + SFT GGUFs and the Q4_0/Q8_0 quants with the template; verified via
+  `llama-server /apply-template` (byte-identical to the tesseract renderer) and
+  `/v1/chat/completions`. Server needs `-np 1` (single-sequence RAT; documented).
+- `ml-lab/tesseract` now documents the format in `docs/chat-format.md` (linked from README);
+  the app repo's weights + manifest were refreshed with the new hashes/sizes.

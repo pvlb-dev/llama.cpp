@@ -30,6 +30,21 @@ from gguf.constants import TokenType
 
 from .convert import TensorSink, BPETokenizer, load_bpe_tokenizer
 
+
+# Tesseract chat format: SmolLM2 ChatML with the object-oriented roles
+# "other" (the conversation partner) and "self" (Tessa), no system prompt.
+# The role names are ordinary text tokens; only <|im_start|>/<|im_end|> are special.
+CHAT_TEMPLATE = (
+    "{% for message in messages %}"
+    "{% if message['role'] == 'self' or message['role'] == 'assistant' %}"
+    "{{ '<|im_start|>self\\n' + message['content'] + '<|im_end|>\\n' }}"
+    "{% elif message['role'] == 'other' or message['role'] == 'user' %}"
+    "{{ '<|im_start|>other\\n' + message['content'] + '<|im_end|>\\n' }}"
+    "{% endif %}"
+    "{% endfor %}"
+    "{% if add_generation_prompt %}{{ '<|im_start|>self\\n' }}{% endif %}"
+)
+
 PROJS = (("q_proj", "attn_q"), ("k_proj", "attn_k"), ("v_proj", "attn_v"), ("out_proj", "attn_output"))
 SAIL = (("w1", "ffn_gate"), ("w2", "ffn_up"), ("w3", "ffn_down"))
 
@@ -56,6 +71,7 @@ def write_number(writer: gguf.GGUFWriter, key: str, value) -> None:
 def write_tokenizer(writer: gguf.GGUFWriter, tok: BPETokenizer) -> None:
     writer.add_tokenizer_model("gpt2")
     writer.add_tokenizer_pre(tok.pre)
+    writer.add_chat_template(CHAT_TEMPLATE)
     writer.add_token_list(tok.tokens)
     writer.add_token_types(tok.token_types)
     writer.add_token_merges(tok.merges)
